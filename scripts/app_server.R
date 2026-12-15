@@ -2137,7 +2137,7 @@ output$run_summary <- renderUI({
   rows <- lapply(logs, function(f) {
     l <- .utf8(readLines(f, warn = FALSE))
     err <- grep("^ERROR|^Error|ERROR:|\\bfailed\\b|FAILED|Execution halted|no data downloaded|rejected the|refused the login|No Copernicus Marine login", l, value = TRUE)
-    err <- err[!grepl("error = function|0 error", err)]
+    err <- err[!grepl("error = function|0 error|taxonomy cache \\(", err)]   # cache notes are progress, not errors
     wrn <- grep("^Warning|^Aviso|Warning message|skipped -|could not|\\[download\\] nothing|FALLBACK", l, value = TRUE)
     wrn <- setdiff(wrn, err)
     ## Click a row's message to see every error and warning of that script

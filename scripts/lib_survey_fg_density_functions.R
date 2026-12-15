@@ -743,7 +743,7 @@ fetch_taxonomy_fishbase <- function(species_names, cache_path = NULL) {
     n_stale_not_found <- length(intersect(species_names, if (!is.null(cache)) cache$ScientificName else character(0))) - length(already_cached)
     message("  FishBase/SeaLifeBase taxonomy cache (", cache_path, "): ", length(already_cached),
             " of ", length(species_names), " name(s) already resolved & cached, ", length(to_query),
-            " to (re-)query", if (n_stale_not_found > 0) paste0(" (", n_stale_not_found, " of those were cached 'not found' - retrying in case that was a stale/failed fetch)") else "", ".")
+            " to (re-)query", if (n_stale_not_found > 0) paste0(" (", n_stale_not_found, " of those were cached 'not found' - looked up again in case the earlier lookup did not get through)") else "", ".")
   }
   
   fresh_result <- if (length(to_query) > 0) fetch_taxonomy_fishbase_uncached(to_query) else NULL
