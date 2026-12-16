@@ -8,7 +8,7 @@ WMed-EwEbuilder is an R pipeline that turns survey, fisheries, literature and oc
 
 Created by: Daniel Vilas (iMARES, ICM-CSIC)
 
-**Contents:** [Workflow](#workflow) · [What you need](#what-you-need) · [How to run it](#how-to-run-it) · [Interactive page](#interactive-page) · [Pipeline steps](#pipeline-steps) · [Main options](#main-options) · [First run](#first-run-downloads-and-time) · [Outputs](#outputs-under-out_dir) · [Reproducibility](#reproducibility) · [Troubleshooting](#troubleshooting) · [Repository structure](#repository-structure) · [Known limitations](#known-limitations) · [How to cite](#how-to-cite)
+**Contents:** [Workflow](#workflow) · [What you need](#what-you-need) · [How to run it](#how-to-run-it) · [Interactive page](#interactive-page) · [EwE tool suite](#ewe-tool-suite) · [Pipeline steps](#pipeline-steps) · [Main options](#main-options) · [First run](#first-run-downloads-and-time) · [Outputs](#outputs-under-out_dir) · [Reproducibility](#reproducibility) · [Troubleshooting](#troubleshooting) · [Repository structure](#repository-structure) · [Known limitations](#known-limitations) · [How to cite](#how-to-cite)
 
 ## Workflow
 
@@ -146,20 +146,67 @@ On a new computer only `rmarkdown`, `knitr` and `shiny` must be installed before
 
 The floating **Run / Results / Methods** bar jumps around the page; **Hide methods** hides the documentation while you work.
 
-## Ecospace runner (separate app)
+## EwE tool suite
 
-`runner/app.R` RUNS an EwE model (Ecopath, Ecosim, Ecospace) and shows the
+Three apps in this repository, each for one job. Start them from R with the
+repository folder as the working directory.
+
+| App | What it does | Start |
+|---|---|---|
+| **WMed-EwEbuilder** | Builds the EwE inputs (biomass, fisheries, P/B, Q/B, diets, drivers, Ecospace maps) | Render `scripts/WMed-EwEbuilder.qmd` |
+| **DietMiner** | Reads diet data from papers, reports and grey literature (any language, scanned too) with AI, checks it, and writes it in the metaweb DATA_ENTRY format | `shiny::runApp("apps/DietMiner")` |
+| **EcospaceRunner** | Runs EwE models (Ecopath, Ecosim, Ecospace) in Docker, scenario batches, results and comparisons | `shiny::runApp("apps/EcospaceRunner")` |
+
+They share the common grids (`grids/`, made by `scripts/05g_common_grids.R`): one lattice for every region and resolution, so driver maps and Ecospace outputs line up between projects.
+
+### DietMiner
+
+Diet data (stomach contents, stable isotopes, metabarcoding) from PDFs into
+the group's trophic database. Functions: `apps/DietMiner/lib_dietminer.R`.
+
+- **1 Sources**: the metaweb template (`data_entry_metaweb.xlsx`, an empty copy
+  is enough: it gives the DATA_ENTRY columns, taxonomic codes, non-taxonomic
+  groups and regions); add PDFs to the library (`out_dir/dietminer/`, one
+  folder per source, kept between sessions); the reference and regions.
+- **2 Extract**: the **Claude API** (best on tables, scans and old languages;
+  the pages are sent to Anthropic; key from `ANTHROPIC_API_KEY` or typed in
+  the app, never saved) or a **local model with Ollama** (ollama.com; nothing
+  leaves the computer; scanned pages need a vision model such as
+  `qwen2.5vl`). Pages are read in chunks; every answer is kept as JSON.
+  The model copies names as printed, gives English and scientific names,
+  the values as printed, the page, the table and the row verbatim.
+- **3 Validate**: names become the template's codes (scientific name, old
+  name, genus, non-taxonomic group; new names get a proposed code to check
+  in WoRMS). Checks: ranges, each diet's %W, %N, %IRI summing to ~100
+  (subtotal rows left out), stomach numbers, years, places, the template's
+  code lists, duplicates, figure and low-confidence readings, and that each
+  value is printed on its page. The page is shown beside the selected
+  record; accept, reject or edit; a **second reading** has the model check
+  every record against its page.
+- **4 Export**: accepted records as DATA_ENTRY rows (the template's columns,
+  in order), new taxonomic codes, the reference row and the log (`.xlsx`,
+  or `.csv` with `;` and decimal `,`); one source or all.
+
+Packages: shiny, bslib, DT, data.table, ggplot2, httr2, jsonlite, pdftools,
+qpdf, png, base64enc, readxl, openxlsx. Works on Windows and macOS.
+
+### EcospaceRunner
+
+`apps/EcospaceRunner/app.R` RUNS an EwE model (Ecopath, Ecosim, Ecospace) and shows the
 results; it does not build inputs. It uses the EwE automation runner
 ([Eii.Ecopath.Runner](https://github.com/Official-EwE/Eii.Ecopath.Runner),
-EUPL-1.2) in Docker. Start it from R in the repository folder:
+EUPL-1.2) in Docker:
 
 ```r
-shiny::runApp("runner")
+shiny::runApp("apps/EcospaceRunner")
 ```
 
-- Needs Docker Desktop running. On an Apple-silicon Mac turn on Rosetta in
-  Docker Desktop (Settings > General: Apple Virtualization framework and
-  "Use Rosetta for x86_64/amd64 emulation"); without it Ecospace stops.
+- Needs Docker Desktop (docker.com) running; works on Windows and macOS.
+  Windows: Docker Desktop with WSL 2 (its default), nothing else to set.
+  Mac with an Apple chip (M1-M4): in Docker Desktop, Settings > General,
+  choose Apple Virtualization framework and tick "Use Rosetta for
+  x86_64/amd64 emulation" (without it Ecospace stops). Intel Mac: nothing
+  else to set.
 - Tabs: **Model** (the model folder with the `.eiixml` model and its files;
   or the runner's example model, Anchovy Bay), **Scenario** (scenarios,
   years, fleet effort, closures, driver file; 05b driver maps and 05c

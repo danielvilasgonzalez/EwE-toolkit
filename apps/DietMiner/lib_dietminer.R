@@ -1,0 +1,464 @@
+## EwE tool suite - DietMiner. This file: apps/DietMiner/lib_dietminer.R
+## =================================================================
+## lib_dietminer.R
+## Created by: Daniel Vilas
+##
+## Functions of DietMiner: read diet data (stomach contents, stable
+## isotopes, metabarcoding...) from papers, reports and grey literature in
+## any language with an AI model, check them, and write them in the format
+## of the group's trophic database (metaweb template, DATA_ENTRY tab).
+##
+##   dm_read_template()   columns, taxonomic codes, non-taxonomic groups and
+##                        regions of the metaweb template (.xlsx)
+##   dm_extract()         one source (PDF) -> study + records, page chunk by
+##                        page chunk, with the Claude API or a local model
+##                        (Ollama); every answer is kept as JSON
+##   dm_codes()           names -> codes of the template (scientific name,
+##                        old name, genus, non-taxonomic group), new codes
+##                        proposed in the template's style
+##   dm_validate()        checks per record and per diet (sums, ranges,
+##                        years, places, values found on the page)
+##   dm_verify()          second reading: the model checks each record
+##                        against the pages (agree / wrong / unsure)
+##   dm_data_entry()      records -> DATA_ENTRY rows (template columns)
+##   dm_export_xlsx()     DATA_ENTRY + new codes + reference + log
+##
+## Keys are never written: the Claude key comes from the environment
+## (ANTHROPIC_API_KEY) or is typed in the app and kept in memory only.
+## =================================================================
+
+suppressPackageStartupMessages({ library(data.table); library(jsonlite) })
+
+DM_PROMPT_VERSION <- "dietminer-1"
+DM_CLAUDE_MODELS <- c("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5")
+## DATA_ENTRY columns of the template (read from the file when given)
+DM_COLUMNS <- c("Code_predator", "Code_prey", "predator_number", "samples_number", "Sex", "WEIGHT", "NUMBER", "SD Number",
+  "FREQUENCY", "IRI", "VOLUME", "Mean_SIA_MixedModels", "SD_SIA_MixedModels", "95%CI_Min_SIA_MixedModels",
+  "95%CI_Max_SIA_MixedModels", "Presence_(no_number_data)", " both_prey", "quantitativeanalysis", "Data",
+  "Measurement_subject", "Size_measure (cm)", "Min_Size (cm)", "Max_Size (cm)", "Mean_Size (cm)", "Method",
+  "Beginning_year", "End_year", "Region_specific", "Latitude", "Longitude", "Mean Latitutde", "Mean Longitude",
+  "Min_depth (m)", "Max_depth (m)", "Mean_depth (m)", "Region_0", "Region_1", "Region_2", "Season", "Month",
+  "Comments", "Reference", "URL", "Person_adding_data", "Year of publication", "pdf (yes/no)",
+  "Person_correcting_data", "Correction_comments")
+## numeric fields of a record (percentages 0-100; SIA 0-1)
+DM_PCT <- c("weight", "number", "frequency", "iri", "volume")
+DM_SIA <- c("sia_mean", "sia_sd", "sia_ci_min", "sia_ci_max")
+
+`%||%` <- function(a, b) if (is.null(a) || length(a) == 0 || (length(a) == 1 && is.na(a))) b else a
+.dm_norm <- function(x) {
+  x <- tolower(trimws(as.character(x)))
+  x <- gsub("[[:space:]]+", " ", x)
+  x <- gsub("\\b(sp|spp|ssp|indet|ind|n\\.? ?i|cf|aff)\\b\\.?", "", x)
+  trimws(gsub("[^a-z ]", " ", x)) |> (\(s) gsub(" +", " ", s))() |> trimws()
+}
+
+## --- Template --------------------------------------------------------------
+dm_read_template <- function(path) {
+  sh <- readxl::excel_sheets(path)
+  cols <- if ("DATA_ENTRY" %in% sh) names(readxl::read_excel(path, "DATA_ENTRY", n_max = 0, .name_repair = "minimal")) else DM_COLUMNS
+  taxa <- if ("Taxonomic_codes" %in% sh) as.data.table(readxl::read_excel(path, "Taxonomic_codes", col_types = "text")) else data.table()
+  ng <- if ("Non_taxonomic_groups" %in% sh) {
+    g <- as.data.table(readxl::read_excel(path, "Non_taxonomic_groups", col_names = FALSE, col_types = "text"))
+    h <- which(apply(g, 1, function(r) any(grepl("^Group_name$", r))))[1]
+    if (is.na(h)) data.table() else { setnames(g, make.names(unlist(g[h]), unique = TRUE)); g[(h + 1):.N][!is.na(Group_name)] }
+  } else data.table()
+  if (nrow(ng) && "Group.code" %in% names(ng)) setnames(ng, "Group.code", "Group_code")
+  ## a few group rows have the code in the name column's neighbour only
+  if (nrow(ng) && "Group_code" %in% names(ng)) ng[is.na(Group_code) & grepl("_grp$", Group_name), `:=`(Group_code = Group_name)]
+  reg <- if ("Region" %in% sh) as.data.table(readxl::read_excel(path, "Region", col_types = "text")) else data.table()
+  if (nrow(taxa)) taxa[, `:=`(n_valid = .dm_norm(valid_name), n_old = .dm_norm(Old_name))]
+  list(path = path, columns = cols, taxa = taxa, groups = ng, regions = reg)
+}
+
+## --- Prompt and schema -----------------------------------------------------
+.dm_num <- list(type = c("number", "null"))
+.dm_int <- list(type = c("integer", "null"))
+.dm_str <- list(type = c("string", "null"))
+dm_schema <- function() {
+  rec <- list(
+    predator_as_written = list(type = "string", description = "predator name exactly as printed"),
+    predator_scientific = .dm_str,
+    prey_as_written = list(type = "string", description = "prey name exactly as printed, in the source's language"),
+    prey_english = .dm_str, prey_scientific = .dm_str,
+    prey_rank = list(type = c("string", "null"), enum = list("species", "genus", "family", "order", "class", "phylum", "group", "material", NULL)),
+    is_subtotal = list(type = "boolean", description = "true when the row is the sum of other rows of the table (e.g. 'Crustacea' above its species)"),
+    scale = list(type = c("string", "null"), enum = list("percent", "fraction", NULL), description = "how the diet values are printed"),
+    weight = .dm_num, number = .dm_num, sd_number = .dm_num, frequency = .dm_num, iri = .dm_num, volume = .dm_num,
+    sia_mean = .dm_num, sia_sd = .dm_num, sia_ci_min = .dm_num, sia_ci_max = .dm_num, presence = .dm_int,
+    predator_number = .dm_int, samples_number = .dm_int, sex = .dm_str,
+    data_stage = .dm_int, measurement_subject = .dm_str, size_measure = .dm_str,
+    min_size_cm = .dm_num, max_size_cm = .dm_num, mean_size_cm = .dm_num,
+    method = .dm_int, beginning_year = .dm_int, end_year = .dm_int, region_specific = .dm_str,
+    latitude = .dm_num, longitude = .dm_num, min_depth_m = .dm_num, max_depth_m = .dm_num, mean_depth_m = .dm_num,
+    season = .dm_str, month = .dm_str,
+    page = .dm_int, table = list(type = c("string", "null"), description = "table or figure label, e.g. 'Table 3' or 'Fig. 2'"),
+    evidence = list(type = c("string", "null"), description = "the row of the table copied verbatim (or 'figure' when read from a graph)"),
+    confidence = list(type = "number", description = "0-1, how sure the reading is"),
+    comment = .dm_str)
+  study <- list(reference = .dm_str, year_publication = .dm_int, doi_url = .dm_str, language = .dm_str,
+                method = .dm_int, beginning_year = .dm_int, end_year = .dm_int, region_specific = .dm_str,
+                latitude = .dm_num, longitude = .dm_num, min_depth_m = .dm_num, max_depth_m = .dm_num,
+                season = .dm_str, month = .dm_str, n_diet_tables = .dm_int, notes = .dm_str)
+  list(type = "object", required = list("study", "records"),
+       properties = list(study = list(type = "object", properties = study),
+                         records = list(type = "array", items = list(type = "object", properties = rec,
+                                        required = list("predator_as_written", "prey_as_written", "confidence")))))
+}
+
+dm_prompt <- function(pages_label = "", extra = "") {
+  paste0(
+"You extract diet data of marine predators from a scientific source (paper, report, thesis, grey literature) for a trophic database of the Mediterranean Sea. ",
+"The source may be old, scanned, and in any language (Spanish, Catalan, Italian, French, Greek, Croatian, Turkish, Arabic, Portuguese, German, English...).\n\n",
+"Pages given: ", pages_label, ".\n\n",
+"RECORDS. One record per predator (or predator subgroup: size class, sex, season, area, year) x prey x table. Read EVERY diet table and every diet figure with values. ",
+"Copy names exactly as printed (predator_as_written, prey_as_written); give the English name (prey_english) and the scientific name in current use (prey_scientific, predator_scientific) only when you are sure; ",
+"for vague names (e.g. 'peces', 'crostacei n.i.', 'débris') give the lowest rank you are sure of and prey_rank = 'group' or 'material'. Never guess a species from a common name that could be several species.\n",
+"VALUES. Only values printed in the source. Do not calculate, do not fill gaps. weight = % by weight (W), number = % by number (N), frequency = % frequency of occurrence (F, FO), iri = %IRI (if only IRI is printed, put it in iri and say so in comment), volume = % volume; ",
+"sia_* = mixing-model diet proportions (0-1). Set scale = 'fraction' when the table prints 0-1 instead of %. presence = 1 when the prey is only listed as present. ",
+"Rows that are sums of other rows (higher taxa above their species, totals): is_subtotal = true. Skip the 'Total' row and rows of empty stomachs.\n",
+"CONTEXT per record (use the study values when the table does not say): predator_number = stomachs analysed (with food if stated), samples_number = prey items counted, sex, data_stage ",
+"(0 unknown, 1 adults and juveniles, 2 adults, 3 juveniles, 4 larvae), size_measure (TL, FL, LJFL, DW, SAL, CL, AL, BD, ML, CW...), sizes in cm (convert mm to cm), ",
+"method (0 unknown, 1 stable isotopes, 2 visual observations, 3 stomach content, 4 others, 5 metabarcoding), beginning_year/end_year of sampling, region_specific = place name as written, ",
+"latitude/longitude in decimal degrees only if printed, depths in m, season (1 winter, 2 spring, 3 summer, 4 autumn, 5 year-round; combinations as '1;2'), month (1-12, 13 year-round; combinations as '2;4').\n",
+"TRACE. page = page number of the PDF file (1 = first page of the file), table = table/figure label, evidence = the table row copied verbatim with its numbers ('figure' if read from a graph), ",
+"confidence 0-1 (values read from figures at most 0.5; uncertain names or blurred scans lower). comment = anything a curator must know (units, pooled groups, translation doubts).\n",
+"STUDY: the reference as a full citation, year of publication, DOI or URL if printed, language, and the sampling context shared by the tables.\n",
+"If the pages hold no diet data, return an empty records list and say why in study.notes.", if (nzchar(extra)) paste0("\n", extra) else "")
+}
+
+## --- PDF helpers -------------------------------------------------------------
+dm_pages <- function(pdf) pdftools::pdf_info(pdf)$pages
+## "1-5, 8, 10-12" -> integers (NULL or "" = all)
+dm_parse_pages <- function(x, n) {
+  if (is.null(x) || !nzchar(trimws(x))) return(seq_len(n))
+  p <- unlist(lapply(strsplit(gsub(" ", "", x), ",")[[1]], function(s) {
+    if (grepl("-", s)) { r <- as.integer(strsplit(s, "-")[[1]]); seq(r[1], r[2]) } else as.integer(s) }))
+  sort(unique(p[!is.na(p) & p >= 1 & p <= n]))
+}
+dm_chunks <- function(pages, size) split(pages, ceiling(seq_along(pages) / max(1, size)))
+dm_page_text <- function(pdf) tryCatch(pdftools::pdf_text(pdf), error = function(e) character(0))
+dm_page_png <- function(pdf, page, dpi = 130, file = tempfile(fileext = ".png")) {
+  bm <- pdftools::pdf_render_page(pdf, page = page, dpi = dpi)
+  png::writePNG(bm, file); file
+}
+.dm_subset <- function(pdf, pages) { f <- tempfile(fileext = ".pdf"); qpdf::pdf_subset(pdf, pages = pages, output = f); f }
+
+## --- Engines ---------------------------------------------------------------
+.dm_json_from_text <- function(s) {
+  s <- gsub("^```(json)?|```$", "", trimws(s))
+  i <- regexpr("\\{", s); j <- max(gregexpr("\\}", s)[[1]])
+  if (i < 0 || j < i) stop("the model did not return JSON")
+  jsonlite::fromJSON(substr(s, i, j), simplifyVector = FALSE)
+}
+## Claude: the PDF pages as a document, answer forced through a tool whose
+## input is the JSON schema (always valid JSON)
+dm_call_claude <- function(pdf, pages, prompt, model = DM_CLAUDE_MODELS[1], key = Sys.getenv("ANTHROPIC_API_KEY"),
+                           max_tokens = 32000, schema = dm_schema(), tool = "record_diet_data") {
+  if (!nzchar(key)) stop("No Claude API key: set ANTHROPIC_API_KEY or type it in the app.")
+  f <- .dm_subset(pdf, pages); on.exit(unlink(f))
+  doc <- list(type = "document", source = list(type = "base64", media_type = "application/pdf", data = base64enc::base64encode(f)))
+  body <- list(model = model, max_tokens = max_tokens, temperature = 0,
+               tools = list(list(name = tool, description = "Record the diet data read from the source.", input_schema = schema)),
+               tool_choice = list(type = "tool", name = tool),
+               messages = list(list(role = "user", content = list(doc, list(type = "text", text = prompt)))))
+  req <- httr2::request("https://api.anthropic.com/v1/messages") |>
+    httr2::req_headers(`x-api-key` = key, `anthropic-version` = "2023-06-01", `content-type` = "application/json") |>
+    httr2::req_body_json(body, auto_unbox = TRUE, null = "null") |>
+    httr2::req_timeout(900) |> httr2::req_error(is_error = function(r) FALSE) |>
+    httr2::req_retry(max_tries = 3, is_transient = function(r) httr2::resp_status(r) %in% c(429, 500, 502, 503, 529))
+  r <- httr2::req_perform(req)
+  out <- httr2::resp_body_json(r, simplifyVector = FALSE)
+  if (httr2::resp_status(r) >= 400) stop("Claude API ", httr2::resp_status(r), ": ", out$error$message %||% "error")
+  tu <- Filter(function(b) identical(b$type, "tool_use"), out$content)
+  if (!length(tu)) stop("Claude returned no data")
+  list(json = tu[[1]]$input, stop = out$stop_reason, usage = out$usage, model = out$model)
+}
+## Ollama (local): page text, and page images for scanned pages (vision
+## model, e.g. qwen2.5vl, llama3.2-vision, gemma3)
+dm_call_ollama <- function(pdf, pages, prompt, model, url = "http://localhost:11434", images = "auto",
+                           schema = dm_schema(), dpi = 130, text = NULL) {
+  tx <- if (is.null(text)) dm_page_text(pdf) else text
+  pt <- tx[pages]; scanned <- nchar(gsub("[[:space:]]", "", pt)) < 200
+  use_img <- identical(images, TRUE) || (identical(images, "auto") && any(scanned))
+  txt <- paste0(prompt, "\n\nTEXT OF THE PAGES (from the PDF; scanned pages may have no text, then read the images):\n",
+                paste(sprintf("--- page %d ---\n%s", pages, pt), collapse = "\n"),
+                "\n\nAnswer with JSON only, following this schema:\n", jsonlite::toJSON(schema, auto_unbox = TRUE, null = "null"))
+  msg <- list(role = "user", content = txt)
+  if (use_img) msg$images <- lapply(pages, function(p) { f <- dm_page_png(pdf, p, dpi); on.exit(unlink(f)); base64enc::base64encode(f) })
+  body <- list(model = model, messages = list(msg), stream = FALSE, format = schema, options = list(temperature = 0, num_ctx = 32768))
+  r <- httr2::request(paste0(sub("/+$", "", url), "/api/chat")) |> httr2::req_body_json(body, auto_unbox = TRUE, null = "null") |>
+    httr2::req_timeout(3600) |> httr2::req_error(is_error = function(r) FALSE) |> httr2::req_perform()
+  out <- httr2::resp_body_json(r, simplifyVector = FALSE)
+  if (httr2::resp_status(r) >= 400) stop("Ollama ", httr2::resp_status(r), ": ", out$error %||% "error")
+  list(json = .dm_json_from_text(out$message$content), stop = if (isTRUE(out$done)) "end" else "cut",
+       usage = list(input_tokens = out$prompt_eval_count, output_tokens = out$eval_count), model = model, images = use_img)
+}
+dm_ollama_models <- function(url = "http://localhost:11434") {
+  r <- tryCatch(httr2::request(paste0(sub("/+$", "", url), "/api/tags")) |> httr2::req_timeout(5) |> httr2::req_perform(), error = function(e) NULL)
+  if (is.null(r)) return(character(0))
+  vapply(httr2::resp_body_json(r)$models, function(m) m$name, "")
+}
+
+## --- Extraction of one source ------------------------------------------------
+## Runs the engine on page chunks, keeps every answer (raw/<chunk>.json) and
+## returns list(study, records = data.table, log).
+.dm_rec_dt <- function(recs) {
+  if (!length(recs)) return(data.table())
+  rbindlist(lapply(recs, function(r) as.data.table(lapply(r, function(v) if (is.null(v)) NA else if (is.list(v)) paste(unlist(v), collapse = ";") else v))), fill = TRUE)
+}
+dm_extract <- function(pdf, engine = c("claude", "ollama"), pages = NULL, chunk = 8, model = NULL, key = Sys.getenv("ANTHROPIC_API_KEY"),
+                       url = "http://localhost:11434", images = "auto", save_dir = NULL, progress = NULL, extra = "") {
+  engine <- match.arg(engine)
+  n <- dm_pages(pdf); pg <- if (is.null(pages)) seq_len(n) else pages
+  tx <- dm_page_text(pdf)
+  ch <- dm_chunks(pg, chunk); studies <- list(); recs <- list(); log <- list()
+  for (k in seq_along(ch)) {
+    p <- ch[[k]]; lab <- if (length(p) > 1) sprintf("%d-%d of %d", min(p), max(p), n) else sprintf("%d of %d", p, n)
+    if (is.function(progress)) progress(k / length(ch), sprintf("pages %s", lab))
+    pr <- dm_prompt(paste0(lab, "; page numbers in the records are those of the whole file, so the first page given here is page ", min(p)), extra)
+    t0 <- Sys.time()
+    res <- tryCatch(if (engine == "claude") dm_call_claude(pdf, p, pr, model %||% DM_CLAUDE_MODELS[1], key)
+                    else dm_call_ollama(pdf, p, pr, model, url, images, text = tx),
+                    error = function(e) list(error = conditionMessage(e)))
+    log[[k]] <- data.table(chunk = k, pages = lab, engine = engine, model = res$model %||% model %||% "", ok = is.null(res$error),
+                           error = res$error %||% "", cut = identical(res$stop, "max_tokens") || identical(res$stop, "cut"),
+                           in_tokens = res$usage$input_tokens %||% NA, out_tokens = res$usage$output_tokens %||% NA,
+                           n_records = length(res$json$records %||% list()), seconds = round(as.numeric(difftime(Sys.time(), t0, units = "secs"))),
+                           time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"), prompt = DM_PROMPT_VERSION)
+    if (!is.null(save_dir)) { dir.create(file.path(save_dir, "raw"), recursive = TRUE, showWarnings = FALSE)
+      jsonlite::write_json(list(pages = p, engine = engine, result = res$json %||% NULL, error = res$error %||% NULL),
+                           file.path(save_dir, "raw", sprintf("%s_chunk%02d.json", format(Sys.time(), "%Y%m%d%H%M%S"), k)), auto_unbox = TRUE, null = "null", pretty = TRUE) }
+    if (!is.null(res$json)) {
+      studies[[length(studies) + 1]] <- res$json$study
+      r <- .dm_rec_dt(res$json$records); if (nrow(r)) { r[, `:=`(chunk = k, engine = engine, model = res$model %||% model %||% "")]; recs[[length(recs) + 1]] <- r }
+    }
+  }
+  ## study: first non-empty value of each field over the chunks
+  st <- list(); for (s in studies) for (nm in names(s)) if (is.null(st[[nm]]) && !is.null(s[[nm]]) && !identical(s[[nm]], "")) st[[nm]] <- s[[nm]]
+  rec <- rbindlist(recs, fill = TRUE)
+  if (nrow(rec)) rec[, rec_id := sprintf("r%04d", seq_len(.N))]
+  list(study = st, records = rec, log = rbindlist(log, fill = TRUE))
+}
+
+## --- Codes -------------------------------------------------------------------
+## Template-style code for a new name: Genu_spe (species), Genu_gns (genus)
+dm_new_code <- function(sci) {
+  w <- strsplit(trimws(gsub("[^A-Za-z ]", " ", sci)), " +")[[1]]
+  if (!length(w) || !nzchar(w[1])) return(NA_character_)
+  g <- paste0(toupper(substr(w[1], 1, 1)), tolower(substr(w[1], 2, 4)))
+  if (length(w) >= 2) paste0(g, "_", tolower(substr(w[2], 1, 3))) else paste0(g, "_gns")
+}
+## keyword rules for the non-taxonomic groups (English names)
+DM_GROUP_RULES <- list(
+  Detr_grp = "detritus", Orgm_grp = "organic matter|faecal|fecal|plant debris|posidonia (leaves|debris|remains)",
+  Inor_grp = "sand|stone|pebble|sediment|inorganic", Mipl_grp = "microplastic", Mapl_grp = "macroplastic", Plas_grp = "plastic",
+  Fwas_grp = "fishing (line|net|gear|hook)|hook|fishing waste", Anth_grp = "anthropogenic|litter|garbage|waste",
+  Mefi_grp = "mesopelagic fish|myctophid", Pefi_grp = "pelagic fish", Befi_grp = "benthic fish", Deme_fish = "demersal fish",
+  Fish_grp = "fish|teleost|osteichthy|fish (remains|eggs|larvae|scales|bones)", Elas_grp = "elasmobranch|shark|ray|skate",
+  Pcep_grp = "pelagic cephalopod", Bcep_grp = "benthic cephalopod", Shri_grp = "shrimp|natantia", Bdec_grp = "benthic decapod",
+  Pdec_grp = "pelagic decapod", Zoop_grp = "zooplankton|gelatinous", Phyt_grp = "phytoplankton|diatom", Prim_grp = "alga|seagrass|plant",
+  Para_grp = "parasite", Eggs_grp = "eggs", Unid_grp = "unidentified|unknown|digested|amorphous|remains|n\\.?i\\.?$", Inve_grp = "invertebrate")
+.dm_group <- function(eng, groups) {
+  e <- tolower(paste(eng, collapse = " ")); if (!nzchar(e) || is.na(e)) return(NA_character_)
+  for (cd in names(DM_GROUP_RULES)) if (grepl(DM_GROUP_RULES[[cd]], e)) {
+    if (!nrow(groups) || !"Group_code" %in% names(groups) || cd %in% groups$Group_code) return(cd) }
+  NA_character_
+}
+## one name -> code; match: valid name, old name, genus, group, new (proposed)
+dm_code_one <- function(sci, written = NA, eng = NA, rank = NA, ref) {
+  tx <- ref$taxa; nm <- .dm_norm(sci %||% "")
+  if (nzchar(nm) && nrow(tx)) {
+    k <- which(tx$n_valid == nm); if (length(k)) return(list(code = tx$Valid_code[k[1]], match = "name", name = tx$valid_name[k[1]]))
+    k <- which(tx$n_old == nm);   if (length(k)) return(list(code = tx$Valid_code[k[1]], match = "old name", name = tx$valid_name[k[1]]))
+    g <- strsplit(nm, " ")[[1]][1]
+    k <- which(tx$n_valid == g & grepl("_gns$", tx$Valid_code))
+    if (length(k) && length(strsplit(nm, " ")[[1]]) == 1) return(list(code = tx$Valid_code[k[1]], match = "genus", name = tx$valid_name[k[1]]))
+  }
+  ## higher taxa written alone (family, order...) may sit in valid_name too
+  gcode <- if (!is.na(rank) && rank %in% c("group", "material") || !nzchar(nm)) .dm_group(c(eng, written), ref$groups) else NA_character_
+  if (!is.na(gcode)) return(list(code = gcode, match = "group", name = gcode))
+  if (nzchar(nm)) {
+    ## species not in the codes but its genus is: propose the species code, flag it
+    return(list(code = dm_new_code(sci), match = "new", name = sci))
+  }
+  gcode <- .dm_group(c(eng, written), ref$groups)
+  if (!is.na(gcode)) return(list(code = gcode, match = "group", name = gcode))
+  list(code = NA_character_, match = "none", name = NA_character_)
+}
+dm_codes <- function(rec, ref) {
+  if (!nrow(rec)) return(rec)
+  for (who in c("prey", "predator")) {
+    sci <- rec[[paste0(who, "_scientific")]] %||% rep(NA, nrow(rec))
+    wr <- rec[[paste0(who, "_as_written")]]
+    eng <- if (who == "prey") rec$prey_english else rep(NA, nrow(rec))
+    rk <- if (who == "prey") rec$prey_rank else rep("species", nrow(rec))
+    key <- paste(sci, wr, eng, rk, sep = "\r")
+    u <- unique(key)
+    res <- lapply(u, function(z) { p <- strsplit(z, "\r", fixed = TRUE)[[1]]; p[p == "NA"] <- NA
+      dm_code_one(if (is.na(p[1])) (if (who == "predator") p[2] else NA) else p[1], p[2], p[3], p[4], ref) })
+    m <- match(key, u)
+    ## keep codes a curator already set
+    old_code <- rec[[paste0(who, "_code")]]; old_match <- rec[[paste0(who, "_match")]]
+    new_code <- vapply(res, function(x) x$code %||% NA_character_, "")[m]; new_match <- vapply(res, function(x) x$match, "")[m]
+    if (!is.null(old_code)) { keep <- !is.na(old_match) & old_match == "curator"; new_code[keep] <- old_code[keep]; new_match[keep] <- "curator" }
+    set(rec, j = paste0(who, "_code"), value = new_code); set(rec, j = paste0(who, "_match"), value = new_match)
+  }
+  rec
+}
+
+## --- Validation --------------------------------------------------------------
+## Adds: flags (text), severity (ok / warn / error), found_on_page (values of
+## the record printed on its page, for PDFs with a text layer).
+dm_validate <- function(rec, study = list(), text = NULL, box = c(-6.5, 37, 30, 46.5)) {
+  if (!nrow(rec)) return(rec)
+  for (v in c(DM_PCT, DM_SIA, "sd_number", "predator_number", "samples_number", "min_size_cm", "max_size_cm", "mean_size_cm",
+              "beginning_year", "end_year", "latitude", "longitude", "min_depth_m", "max_depth_m", "mean_depth_m", "confidence", "page", "method", "data_stage", "presence"))
+    if (v %in% names(rec)) set(rec, j = v, value = suppressWarnings(as.numeric(rec[[v]]))) else set(rec, j = v, value = NA_real_)
+  for (v in c("scale", "is_subtotal", "season", "month", "table", "evidence", "sex")) if (!v %in% names(rec)) set(rec, j = v, value = NA)
+  rec[, is_subtotal := as.logical(is_subtotal) %in% TRUE]
+  ## fractions -> %
+  fr <- which(rec$scale %in% "fraction")
+  if (length(fr)) for (v in DM_PCT) { x <- rec[[v]]; x[fr] <- x[fr] * 100; set(rec, j = v, value = x) }
+  rec[fr, scale := "percent (converted from fraction)"]
+  fl <- vector("list", nrow(rec)); sev <- rep(0L, nrow(rec))
+  add <- function(i, msg, s) { for (k in i) { fl[[k]] <<- c(fl[[k]], msg); sev[k] <<- max(sev[k], s) } }
+  for (v in DM_PCT) { x <- rec[[v]]; add(which(!is.na(x) & (x < 0 | x > 100)), paste(v, "outside 0-100"), 2L) }
+  for (v in DM_SIA) { x <- rec[[v]]; add(which(!is.na(x) & (x < 0 | x > 1)), paste(v, "outside 0-1"), 2L) }
+  nv <- rowSums(!is.na(as.matrix(rec[, c(DM_PCT, "sia_mean", "presence"), with = FALSE])))
+  add(which(nv == 0), "no diet value", 2L)
+  add(which(is.na(rec$prey_code)), "prey without code", 2L)
+  add(which(rec$prey_match %in% "new"), "new prey code (not in the template): check the name", 1L)
+  add(which(is.na(rec$predator_code)), "predator without code", 2L)
+  add(which(rec$predator_match %in% "new"), "new predator code (not in the template)", 1L)
+  add(which(!is.na(rec$predator_number) & (rec$predator_number <= 0 | rec$predator_number != round(rec$predator_number))), "predator_number not a positive whole number", 2L)
+  py <- suppressWarnings(as.numeric(study$year_publication %||% NA)); py <- if (is.na(py)) as.numeric(format(Sys.Date(), "%Y")) else py
+  for (v in c("beginning_year", "end_year")) add(which(!is.na(rec[[v]]) & (rec[[v]] < 1850 | rec[[v]] > py)), paste(v, "not between 1850 and the publication year"), 2L)
+  add(which(!is.na(rec$beginning_year) & !is.na(rec$end_year) & rec$beginning_year > rec$end_year), "beginning_year after end_year", 2L)
+  add(which(!is.na(rec$longitude) & (rec$longitude < box[1] | rec$longitude > box[2])) , "longitude outside the Mediterranean", 1L)
+  add(which(!is.na(rec$latitude) & (rec$latitude < box[3] | rec$latitude > box[4])), "latitude outside the Mediterranean", 1L)
+  add(which(!is.na(rec$min_depth_m) & !is.na(rec$max_depth_m) & rec$min_depth_m > rec$max_depth_m), "min depth > max depth", 2L)
+  add(which(!is.na(rec$min_size_cm) & !is.na(rec$max_size_cm) & rec$min_size_cm > rec$max_size_cm), "min size > max size", 2L)
+  add(which(!is.na(rec$method) & !rec$method %in% 0:5), "method code not 0-5", 2L)
+  add(which(!is.na(rec$data_stage) & !rec$data_stage %in% 0:4), "life-stage code not 0-4", 2L)
+  add(which(!is.na(rec$season) & !grepl("^[1-5](;[1-5])*$", rec$season)), "season not 1-5 or combinations '1;2'", 1L)
+  add(which(!is.na(rec$month) & !grepl("^([1-9]|1[0-3])(;([1-9]|1[0-3]))*$", rec$month)), "month not 1-13 or combinations", 1L)
+  add(which(!is.na(rec$confidence) & rec$confidence < 0.6), "low confidence of the reading", 1L)
+  add(which(rec$evidence %in% "figure"), "read from a figure", 1L)
+  ## sums per diet (predator subgroup x table), subtotal rows left out
+  rec[, diet_key := paste(predator_as_written, table, sex, min_size_cm, max_size_cm, season, page, sep = "|")]
+  for (v in c("weight", "number", "iri")) {
+    s <- rec[!is_subtotal & !is.na(get(v)) & get(v) >= 0 & get(v) <= 100, .(s = sum(get(v)), n = .N), by = diet_key]   # misread values (out of range) left out
+    bad <- s[n >= 3 & (s < 90 | s > 110)]
+    if (nrow(bad)) for (b in seq_len(nrow(bad)))
+      add(which(rec$diet_key == bad$diet_key[b] & !is.na(rec[[v]])), sprintf("%s of this diet sums to %.0f%% (expected ~100: missing rows, subtotals or a partial table?)", v, bad$s[b]), 1L)
+  }
+  s <- rec[!is.na(sia_mean), .(s = sum(sia_mean), n = .N), by = diet_key][n >= 2 & abs(s - 1) > 0.1]
+  for (b in seq_len(nrow(s))) add(which(rec$diet_key == s$diet_key[b] & !is.na(rec$sia_mean)), sprintf("SIA proportions sum to %.2f", s$s[b]), 1L)
+  ## duplicates
+  d <- duplicated(rec[, .(diet_key, prey_as_written, weight, number, frequency, iri)]) & !is.na(rec$prey_as_written)
+  add(which(d), "duplicate of another record", 1L)
+  ## values printed on the page (PDF text layer)
+  rec[, found_on_page := NA]
+  if (length(text)) {
+    pg <- as.integer(rec$page)
+    fmt <- function(x) unique(c(format(x, trim = TRUE), sprintf("%.1f", x), sprintf("%.2f", x), sub("\\.", ",", sprintf("%.1f", x)), sub("\\.", ",", sprintf("%.2f", x)), sub("\\.", ",", format(x, trim = TRUE))))
+    fop <- vapply(seq_len(nrow(rec)), function(i) {
+      if (is.na(pg[i]) || pg[i] < 1 || pg[i] > length(text)) return(NA)
+      t <- text[pg[i]]; if (nchar(gsub("[[:space:]]", "", t)) < 200) return(NA)        # scanned page: no text layer
+      vals <- unlist(rec[i, c(DM_PCT, "predator_number"), with = FALSE]); vals <- vals[!is.na(vals) & !grepl("converted", rec$scale[i] %||% "")]
+      if (!length(vals)) return(NA)
+      all(vapply(vals, function(x) any(vapply(fmt(x), function(f) grepl(f, t, fixed = TRUE), TRUE)), TRUE))
+    }, NA)
+    rec[, found_on_page := fop]
+    add(which(rec$found_on_page %in% FALSE), "a value is not printed on its page (check the reading or the page number)", 1L)
+  }
+  rec[, flags := vapply(fl, function(x) if (length(x)) paste(unique(x), collapse = "; ") else "", "")]
+  rec[, severity := c("ok", "warn", "error")[sev + 1L]]
+  if (!"status" %in% names(rec)) rec[, status := "pending"]
+  rec[]
+}
+
+## --- Second reading --------------------------------------------------------
+dm_verify <- function(pdf, rec, engine = "claude", model = NULL, key = Sys.getenv("ANTHROPIC_API_KEY"), url = "http://localhost:11434", chunk = 8) {
+  if (!nrow(rec)) return(rec)
+  sch <- list(type = "object", required = list("checks"), properties = list(checks = list(type = "array", items = list(type = "object",
+    properties = list(rec_id = list(type = "string"), verdict = list(type = "string", enum = list("agree", "wrong", "unsure")),
+                      field = .dm_str, correct_value = .dm_str, note = .dm_str), required = list("rec_id", "verdict")))))
+  out <- list()
+  for (p in unique(na.omit(as.integer(rec$page)))) {
+    pp <- p; r <- rec[as.integer(page) == pp]
+    tb <- r[, .(rec_id, predator_as_written, prey_as_written, table, weight, number, frequency, iri, volume, sia_mean, predator_number)]
+    pr <- paste0("Check these diet records against page ", pp, " of the source (the page is given). For each record say 'agree' if every value and name matches the page, ",
+                 "'wrong' with the field and its correct value if one is misread, or 'unsure' if the page cannot confirm it.\nRECORDS (JSON):\n",
+                 jsonlite::toJSON(tb, na = "null"))
+    res <- tryCatch(if (engine == "claude") dm_call_claude(pdf, pp, pr, model %||% DM_CLAUDE_MODELS[1], key, 8000, sch, "check_records")
+                    else dm_call_ollama(pdf, pp, pr, model, url, "auto", sch), error = function(e) NULL)
+    if (!is.null(res)) out[[length(out) + 1]] <- .dm_rec_dt(res$json$checks)
+  }
+  ch <- rbindlist(out, fill = TRUE)
+  rec[, c("verdict", "verdict_note") := list(NA_character_, NA_character_)]
+  if (nrow(ch)) {
+    ch[, note := trimws(paste(ifelse(is.na(field), "", paste0(field, " -> ", correct_value)), ifelse(is.na(note), "", note)))]
+    ch <- unique(ch, by = "rec_id")
+    rec[ch, on = "rec_id", `:=`(verdict = i.verdict, verdict_note = i.note)]
+  }
+  rec[]
+}
+
+## --- DATA_ENTRY rows ---------------------------------------------------------
+dm_data_entry <- function(rec, study = list(), meta = list(), columns = DM_COLUMNS) {
+  if (!nrow(rec)) return(as.data.table(setNames(replicate(length(columns), character(0), simplify = FALSE), columns)))
+  g <- function(v, s = NULL) { x <- if (v %in% names(rec)) rec[[v]] else rep(NA, nrow(rec)); if (!is.null(s) && !is.null(study[[s]])) x[is.na(x)] <- study[[s]]; x }
+  cm <- trimws(paste0(ifelse(is.na(g("comment")), "", paste0(g("comment"), ". ")),
+                      sprintf("DietMiner: prey as written '%s'; predator as written '%s'; page %s%s; confidence %s; %s %s",
+                              g("prey_as_written"), g("predator_as_written"), g("page"), ifelse(is.na(g("table")), "", paste0(", ", g("table"))),
+                              g("confidence"), g("engine"), g("model"))))
+  cc <- trimws(paste0(ifelse(nzchar(g("flags") %||% ""), paste0("Checks: ", g("flags"), ". "), ""),
+                      ifelse(is.na(g("verdict")), "", paste0("Second reading: ", g("verdict"), ifelse(is.na(g("verdict_note")) | !nzchar(g("verdict_note")), "", paste0(" (", g("verdict_note"), ")")), ". ")),
+                      ifelse(is.na(g("curator_note")), "", g("curator_note"))))
+  v <- list(
+    Code_predator = g("predator_code"), Code_prey = g("prey_code"), predator_number = g("predator_number"), samples_number = g("samples_number"),
+    Sex = g("sex"), WEIGHT = g("weight"), NUMBER = g("number"), `SD Number` = g("sd_number"), FREQUENCY = g("frequency"), IRI = g("iri"),
+    VOLUME = g("volume"), Mean_SIA_MixedModels = g("sia_mean"), SD_SIA_MixedModels = g("sia_sd"), `95%CI_Min_SIA_MixedModels` = g("sia_ci_min"),
+    `95%CI_Max_SIA_MixedModels` = g("sia_ci_max"), `Presence_(no_number_data)` = g("presence"), Data = g("data_stage"),
+    Measurement_subject = g("measurement_subject"), `Size_measure (cm)` = g("size_measure"), `Min_Size (cm)` = g("min_size_cm"),
+    `Max_Size (cm)` = g("max_size_cm"), `Mean_Size (cm)` = g("mean_size_cm"), Method = g("method", "method"),
+    Beginning_year = g("beginning_year", "beginning_year"), End_year = g("end_year", "end_year"), Region_specific = g("region_specific", "region_specific"),
+    Latitude = g("latitude", "latitude"), Longitude = g("longitude", "longitude"), `Min_depth (m)` = g("min_depth_m", "min_depth_m"),
+    `Max_depth (m)` = g("max_depth_m", "max_depth_m"), `Mean_depth (m)` = g("mean_depth_m"),
+    Region_0 = meta$region_0 %||% NA, Region_1 = meta$region_1 %||% NA, Region_2 = meta$region_2 %||% NA,
+    Season = g("season", "season"), Month = g("month", "month"), Comments = cm,
+    Reference = meta$reference %||% study$reference %||% NA, URL = meta$url %||% study$doi_url %||% NA,
+    Person_adding_data = paste0(meta$person %||% "", " (DietMiner)"), `Year of publication` = meta$year %||% study$year_publication %||% NA,
+    `pdf (yes/no)` = "yes", Person_correcting_data = meta$curator %||% NA, Correction_comments = cc)
+  out <- as.data.table(lapply(columns, function(cn) { k <- if (cn %in% names(v)) cn else trimws(cn); x <- v[[k]]; if (is.null(x)) rep(NA, nrow(rec)) else rep_len(x, nrow(rec)) }))
+  setnames(out, columns); out
+}
+## New codes in the Taxonomic_codes layout (to add to the template after a WoRMS check)
+dm_new_codes <- function(rec) {
+  a <- rbind(rec[prey_match %in% "new", .(Valid_code = prey_code, valid_name = prey_scientific, written = prey_as_written)],
+             rec[predator_match %in% "new", .(Valid_code = predator_code, valid_name = predator_scientific, written = predator_as_written)])
+  unique(a[!is.na(Valid_code)], by = "Valid_code")[, `:=`(Old_name = valid_name, Old_Code_species = Valid_code, WORMS_status = "to check in WoRMS")][]
+}
+dm_export_xlsx <- function(file, de, newc, ref_row, log) {
+  writexl::write_xlsx(list(DATA_ENTRY = de, New_taxonomic_codes = newc, Reference_list = ref_row, DietMiner_log = log), file, format_headers = TRUE)
+}
+
+## --- Library: one folder per source ------------------------------------------
+dm_source_id <- function(file) paste0(gsub("[^A-Za-z0-9]+", "_", sub("\\.pdf$", "", basename(file), ignore.case = TRUE)) |> substr(1, 50), "_", format(Sys.time(), "%Y%m%d%H%M%S"))
+dm_save <- function(dir, state) { dir.create(dir, recursive = TRUE, showWarnings = FALSE); saveRDS(state, file.path(dir, "state.rds")) }
+dm_load <- function(dir) {
+  f <- file.path(dir, "state.rds"); if (!file.exists(f)) return(NULL)
+  s <- readRDS(f)
+  for (k in c("records", "log")) s[[k]] <- if (is.null(s[[k]])) data.table() else setalloccol(as.data.table(s[[k]]))   # tables read from disk need room for new columns
+  s
+}
+dm_library <- function(lib) {
+  d <- list.dirs(lib, recursive = FALSE); if (!length(d)) return(data.table())
+  rbindlist(lapply(d, function(x) { s <- dm_load(x); if (is.null(s)) return(NULL)
+    r <- s$records %||% data.table()
+    data.table(id = basename(x), file = s$meta$file %||% "", reference = substr(s$meta$reference %||% s$study$reference %||% "", 1, 90),
+               records = nrow(r), accepted = if (nrow(r)) sum(r$status == "accepted") else 0L,
+               errors = if (nrow(r) && "severity" %in% names(r)) sum(r$severity == "error") else 0L,
+               updated = format(file.mtime(file.path(x, "state.rds")), "%Y-%m-%d %H:%M")) }), fill = TRUE)[order(-updated)]
+}

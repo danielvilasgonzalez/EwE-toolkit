@@ -7,7 +7,7 @@
 ## Functions to RUN an EwE model (Ecopath -> Ecosim -> Ecospace) with the
 ## EwE automation runner (Eii.Ecopath.Runner, EUPL-1.2,
 ## github.com/Official-EwE/Eii.Ecopath.Runner) in its Docker image, and to
-## read the results. Used by the Ecospace runner app (runner/app.R).
+## read the results. Used by the EcospaceRunner app (apps/EcospaceRunner/app.R).
 ##
 ##   ewer_docker()            path of the docker program (also from RStudio
 ##                            on a Mac, which does not see the Terminal PATH)
@@ -164,7 +164,12 @@ ewer_model_info <- function(model_dir) {
   xmls <- xmls[vapply(file.path(model_dir, xmls), function(p) any(grepl("<Datasets", readLines(p, n = 5, warn = FALSE), fixed = TRUE)), logical(1))]
   conn <- if (nrow(con)) con[, .(guid = DatasetGUID, LayerID = as.integer(LayerID), variable = VarName)] else data.table()
   if (nrow(conn) && nrow(layers)) conn <- merge(conn, unique(layers[, .(LayerID, layer)]), by = "LayerID", all.x = TRUE)
-  list(file = basename(f), dir = normalizePath(model_dir), groups = groups, fleets = fleets,
+  ## map grid of each Ecospace scenario (top-left corner MinLat/MinLon, rows
+  ## going south): ncols, nrows, cellsize, xll, yll as in an ASCII grid
+  grids <- if (nrow(spc) && all(c("Incol", "Inrow", "CellSize", "MinLat", "MinLon") %in% names(spc)))
+    spc[, .(scenario = ScenarioName, ncols = as.integer(Incol), nrows = as.integer(Inrow), cellsize = as.numeric(CellSize),
+            xll = as.numeric(MinLon), yll = as.numeric(MinLat) - as.integer(Inrow) * as.numeric(CellSize))] else data.table()
+  list(file = basename(f), dir = normalizePath(model_dir), groups = groups, fleets = fleets, grids = grids,
        ecosim = if (nrow(sim)) sim$ScenarioName else character(0),
        ecospace = if (nrow(spc)) spc$ScenarioName else character(0),
        timeseries = if (nrow(tsd)) tsd$DatasetName else character(0),
@@ -186,57 +191,124 @@ ewer_builder_index <- function(scen_dir) {
   ix <- fread(file.path(scen_dir, "ecospace_driver_index.csv"), colClasses = list(character = "file"))
   ix[, .(variable, unit, year = as.integer(year), month = as.integer(month), file)]
 }
+## grid of an ASCII map: ncols, nrows, cellsize, xll, yll (lower-left corner)
+.ewer_asc_grid <- function(f) {
+  l <- readLines(f, n = 40, warn = FALSE)
+  he <- grep("HEADER end", l, fixed = TRUE); if (length(he)) l <- l[(he[1] + 1):length(l)]
+  hv <- function(k) suppressWarnings(as.numeric(sub(paste0("^", k, "\\s+"), "", l[grepl(paste0("^", k, "\\b"), l, ignore.case = TRUE)][1])))
+  cs <- hv("cellsize"); nr <- hv("nrows")
+  xll <- hv("xllcorner"); if (is.na(xll)) xll <- hv("xllcenter") - cs / 2
+  yll <- hv("yllcorner"); if (is.na(yll)) yll <- hv("yllcenter") - cs / 2
+  list(ncols = hv("ncols"), nrows = nr, cellsize = cs, xll = xll, yll = yll)
+}
+## resample one ASCII map onto grid g and write it as an ASCII map
+.ewer_regrid <- function(f_in, g, f_out) {
+  if (!requireNamespace("terra", quietly = TRUE)) stop("Package terra is needed to resample the 05b maps")
+  r <- terra::rast(f_in)
+  if (is.na(terra::crs(r)) || !nzchar(terra::crs(r))) terra::crs(r) <- "EPSG:4326"
+  t <- terra::rast(ncols = g$ncols, nrows = g$nrows, xmin = g$xll, xmax = g$xll + g$ncols * g$cellsize,
+                   ymin = g$yll, ymax = g$yll + g$nrows * g$cellsize, crs = "EPSG:4326")
+  ov <- terra::intersect(terra::ext(r), terra::ext(t))
+  if (is.null(ov)) stop("The 05b maps do not overlap the model's map area (model: lon ", round(g$xll, 2), " to ",
+                        round(g$xll + g$ncols * g$cellsize, 2), ", lat ", round(g$yll, 2), " to ", round(g$yll + g$nrows * g$cellsize, 2), ")")
+  a <- terra::resample(r, t, method = "bilinear")
+  b <- terra::resample(r, t, method = "near")
+  a <- terra::cover(a, b)
+  v <- terra::values(a, mat = FALSE); v[!is.finite(v)] <- -9999
+  m <- matrix(v, nrow = g$nrows, byrow = TRUE)
+  hdr <- c(sprintf("ncols %d", g$ncols), sprintf("nrows %d", g$nrows), sprintf("xllcorner %.10g", g$xll), sprintf("yllcorner %.10g", g$yll),
+           sprintf("cellsize %.10g", g$cellsize), "NODATA_value -9999")
+  writeLines(c(hdr, apply(m, 1, function(z) paste(formatC(z, format = "g", digits = 7), collapse = " "))), f_out)
+}
 .ewer_asc_header <- function(f) {
   l <- readLines(f, n = 40, warn = FALSE)
   he <- grep("HEADER end", l, fixed = TRUE); if (length(he)) l <- l[(he[1] + 1):length(l)]
   hv <- function(k) suppressWarnings(as.numeric(sub(paste0("^", k, "\\s+"), "", l[grepl(paste0("^", k, "\\b"), l, ignore.case = TRUE)][1])))
   c(ncols = hv("ncols"), nrows = hv("nrows"), cellsize = hv("cellsize"))
 }
-## A driver file for the run: a copy of the model's driver file in which the
-## datasets in `map` (named vector dataset -> 05b variable) take the 05b maps
-## (copied into out_dir/wmed_<variable>/, one file per month, dated on the
-## 1st). GUIDs are kept, so the model's connections to its layers still hold.
+## A driver file for the run: a copy of the model's driver file in which
+##   - datasets in `map` (named: dataset -> 05b variable) take the 05b maps
+##     (copied to out_dir/wmed_<variable>/, one file per month dated on the
+##     1st; maps on another grid than the model's are resampled onto it:
+##     bilinear, cells still empty take the nearest 05b value, cells outside
+##     the 05b area stay NODATA; the maps must overlap the model area)
+##   - datasets in `mods` (named: dataset -> list(op = "+" or "x", value))
+##     are changed: every map value + value, or x value (their own maps, or
+##     the 05b maps when the dataset also takes 05b maps)
+## GUIDs are kept, so the model's connections to its layers still hold.
 ## Paths in the file are absolute container paths (/in = model folder,
 ## /in/_run = the run's extra folder), so the file works from /in/_run.
-## The 05b grid must match the model's map grid (checked on the first file).
-ewer_builder_drivers <- function(model_dir, drivers_xml, map, scen_dir, out_dir, years = NULL) {
+ewer_builder_drivers <- function(model_dir, drivers_xml, map = character(0), scen_dir = NULL, out_dir, years = NULL, grid = NULL, mods = list()) {
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   x <- paste(readLines(file.path(model_dir, drivers_xml), warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-  ix <- ewer_builder_index(scen_dir)
-  notes <- character(0)
-  for (ds in names(map)) {
-    v <- map[[ds]]; if (!nzchar(v)) next
-    iv <- ix[variable == v]; if (!is.null(years)) iv <- iv[year %in% years]
-    if (!nrow(iv)) stop("05b has no maps of ", v, if (!is.null(years)) " in the run years")
+  map <- map[nzchar(map)]
+  mods <- mods[vapply(mods, function(o) !is.null(o) && o$op %in% c("+", "x") && is.finite(as.numeric(o$value)) &&
+                        !(o$op == "+" && as.numeric(o$value) == 0) && !(o$op == "x" && as.numeric(o$value) == 1), logical(1))]
+  ix <- if (length(map)) ewer_builder_index(scen_dir) else NULL
+  notes <- character(0); k <- 0
+  for (ds in unique(c(names(map), names(mods)))) {
+    k <- k + 1
     blk_re <- paste0("<Dataset [^>]*>\\s*<Configuration>\\s*<Name>", gsub("([][().*+?^${}|\\\\])", "\\\\\\1", ds), "</Name>.*?</Dataset>")
     blk <- regmatches(x, regexpr(blk_re, x))
     if (!length(blk)) stop("Dataset '", ds, "' not in ", drivers_xml)
-    ## grid check against the model's own first file of this dataset
     src_old <- sub(".*<Source[^>]*>([^<]*)</Source>.*", "\\1", blk)
-    f_old <- regmatches(blk, regexec('<File Date="[^"]+">([^<]+)</File>', blk))[[1]][2]   # its first map
-    p_old <- file.path(if (grepl('IsRelative="True"', blk)) file.path(model_dir, src_old) else src_old, f_old)
-    h_new <- .ewer_asc_header(file.path(scen_dir, iv$file[1]))
-    if (file.exists(p_old)) {
-      h_old <- .ewer_asc_header(p_old)
-      if (any(h_old[c("ncols", "nrows")] != h_new[c("ncols", "nrows")]))
-        stop(sprintf("The 05b maps (%d x %d cells) do not match the model's map grid (%d x %d) for '%s'. Use 05b maps made on the model's base map.",
-                     h_new[["ncols"]], h_new[["nrows"]], h_old[["ncols"]], h_old[["nrows"]], ds))
-    } else notes <- c(notes, paste0("'", ds, "': the model's own maps are not in the folder, grid not checked"))
-    sub_dir <- paste0("wmed_", v); dir.create(file.path(out_dir, sub_dir), showWarnings = FALSE)
-    file.copy(file.path(scen_dir, iv$file), file.path(out_dir, sub_dir, basename(iv$file)), overwrite = TRUE)
-    files <- paste0('        <File Date="', sprintf("%04d-%02d-01", iv$year, pmax(1L, iv$month)), '">', basename(iv$file), "</File>", collapse = "\n")
-    nb <- sub("<Source[^>]*>[^<]*</Source>", paste0('<Source IsRelative="False">/in/_run/', sub_dir, "</Source>"), blk)
-    nb <- sub("<Files>.*</Files>", paste0("<Files>\n", files, "\n      </Files>"), nb)
-    nb <- sub("<Description>[^<]*</Description>", paste0("<Description>WMed-EwEbuilder 05b ", v, " (", basename(scen_dir), ")</Description>"), nb)
+    dir_old <- if (grepl('IsRelative="True"', blk)) file.path(model_dir, src_old) else src_old
+    fl <- regmatches(blk, gregexpr('<File Date="[^"]+">[^<]+</File>', blk))[[1]]
+    f_old <- sub('<File Date="[^"]+">([^<]+)</File>', "\\1", fl)
+    if (!is.null(map[ds]) && !is.na(map[ds])) {
+      v <- map[[ds]]
+      iv <- ix[variable == v]; if (!is.null(years)) iv <- iv[year %in% years]
+      if (!nrow(iv)) stop("05b has no maps of ", v, if (!is.null(years)) " in the run years")
+      ## target grid: the model's own first map of this dataset, else the Ecospace scenario's grid
+      p_old <- if (length(f_old)) file.path(dir_old, f_old[1]) else NA_character_
+      tg <- if (!is.na(p_old) && file.exists(p_old)) .ewer_asc_grid(p_old) else grid
+      if (is.null(tg)) stop("No map grid for '", ds, "': the model's own maps are not in the folder and no Ecospace scenario grid was given")
+      h_new <- .ewer_asc_grid(file.path(scen_dir, iv$file[1]))
+      same <- isTRUE(all.equal(unlist(h_new[c("ncols", "nrows", "cellsize", "xll", "yll")]), unlist(tg[c("ncols", "nrows", "cellsize", "xll", "yll")]), tolerance = 1e-4))
+      sub_dir <- paste0("wmed_", v, "_", k); dir.create(file.path(out_dir, sub_dir), showWarnings = FALSE)
+      if (same) file.copy(file.path(scen_dir, iv$file), file.path(out_dir, sub_dir, basename(iv$file)), overwrite = TRUE)
+      else {
+        for (i in seq_len(nrow(iv))) .ewer_regrid(file.path(scen_dir, iv$file[i]), tg, file.path(out_dir, sub_dir, basename(iv$file[i])))
+        notes <- c(notes, sprintf("'%s': 05b maps resampled from %d x %d cells of %.3g deg to the model grid, %d x %d cells of %.3g deg",
+                                  ds, h_new$ncols, h_new$nrows, h_new$cellsize, tg$ncols, tg$nrows, tg$cellsize))
+      }
+      files <- paste0('        <File Date="', sprintf("%04d-%02d-01", iv$year, pmax(1L, iv$month)), '">', basename(iv$file), "</File>", collapse = "\n")
+      nb <- sub("<Files>.*</Files>", paste0("<Files>\n", files, "\n      </Files>"), blk)
+      nb <- sub("<Description>[^<]*</Description>", paste0("<Description>WMed-EwEbuilder 05b ", v, " (", basename(scen_dir), ")</Description>"), nb)
+      notes <- c(notes, sprintf("'%s' <- 05b %s, %d maps %d-%d", ds, v, nrow(iv), min(iv$year), max(iv$year)))
+    } else {
+      ## changed copies of the model's own maps
+      miss <- f_old[!file.exists(file.path(dir_old, f_old))]
+      if (length(miss)) stop("'", ds, "': ", length(miss), " of its maps are not in the model folder (", miss[1], ")")
+      sub_dir <- paste0("mod_", k); dir.create(file.path(out_dir, sub_dir), showWarnings = FALSE)
+      file.copy(file.path(dir_old, f_old), file.path(out_dir, sub_dir, f_old), overwrite = TRUE)
+      nb <- blk
+    }
+    if (!is.null(mods[[ds]])) {
+      o <- mods[[ds]]; val <- as.numeric(o$value)
+      for (f in list.files(file.path(out_dir, sub_dir), "\\.asc$", full.names = TRUE)) .ewer_apply(f, o$op, val)
+      nb <- sub("</Description>", sprintf(" [changed: %s %s]</Description>", if (o$op == "x") "x" else "+", format(val)), nb)
+      notes <- c(notes, sprintf("'%s': every map value %s %s", ds, if (o$op == "x") "x" else "+", format(val)))
+    }
+    nb <- sub("<Source[^>]*>[^<]*</Source>", paste0('<Source IsRelative="False">/in/_run/', sub_dir, "</Source>"), nb)
     x <- sub(blk, nb, x, fixed = TRUE)
-    notes <- c(notes, sprintf("'%s' <- 05b %s, %d maps %d-%d", ds, v, nrow(iv), min(iv$year), max(iv$year)))
   }
-  ## the other datasets keep their files, as absolute paths in the
-  ## container (the model folder is /in; the driver file itself goes to /in/_run)
+  ## the other datasets keep their files, as absolute paths in the container
   x <- gsub('<Source IsRelative="True">([^<]*)</Source>', '<Source IsRelative="False">/in/\\1</Source>', x)
   writeLines(x, file.path(out_dir, "drivers_wmed.xml"))
   attr(notes, "file") <- "drivers_wmed.xml"
   notes
+}
+## change every value of an ASCII map in place: + val or x val (NODATA kept)
+.ewer_apply <- function(f, op, val) {
+  l <- readLines(f, warn = FALSE)
+  nd <- suppressWarnings(as.numeric(sub("^NODATA_value\\s+", "", l[grepl("^NODATA_value", l, ignore.case = TRUE)][1]))); if (is.na(nd)) nd <- -9999
+  num <- grepl("^\\s*[-0-9.]", l) & !grepl("^[A-Za-z]", l)
+  l[num] <- vapply(strsplit(trimws(l[num]), "[ ,]+"), function(z) {
+    v <- as.numeric(z); ok <- is.finite(v) & abs(v - nd) > 1e-6
+    v[ok] <- if (op == "x") v[ok] * val else v[ok] + val
+    paste(formatC(v, format = "g", digits = 7), collapse = " ") }, "")
+  writeLines(l, f)
 }
 ## 05c: the AquaMaps response function of an FG and driver as
 ## c(min, pref_min, pref_max, max) (trapezoid; for an FG of several species
@@ -303,7 +375,10 @@ ewer_runinfo <- function(s) {
 ## --- Runs -------------------------------------------------------------------------
 ## Start a run in the background (detached container). Returns the run id.
 ewer_start <- function(runs_dir, model_dir, runinfo, label = "", extra_dir = NULL, meta = list()) {
-  id <- paste0(format(Sys.time(), "%Y%m%d_%H%M%S"), if (nzchar(label)) paste0("_", gsub("[^A-Za-z0-9]+", "-", label)))
+  ## unique id: time to the millisecond (runs of a batch start together) and the label
+  id0 <- paste0(format(Sys.time(), "%Y%m%d_%H%M%S"), sprintf("%03d", as.integer((as.numeric(Sys.time()) %% 1) * 1000)),
+                if (nzchar(label)) paste0("_", substr(gsub("^-|-$", "", gsub("[^A-Za-z0-9.]+", "-", label)), 1, 60)))
+  id <- id0; k <- 1; while (dir.exists(file.path(runs_dir, id))) { k <- k + 1; id <- paste0(id0, "_", k) }
   rd <- file.path(runs_dir, id)
   for (s in c("config", "extra", "out")) dir.create(file.path(rd, s), recursive = TRUE, showWarnings = FALSE)
   if (!is.null(extra_dir) && dir.exists(extra_dir)) file.copy(list.files(extra_dir, full.names = TRUE), file.path(rd, "extra"), recursive = TRUE)
@@ -342,7 +417,7 @@ ewer_runs <- function(runs_dir) {
   f <- list.files(runs_dir, "^meta\\.json$", recursive = TRUE, full.names = TRUE)
   if (!length(f)) return(data.table())
   rbindlist(lapply(f, function(p) { m <- tryCatch(jsonlite::read_json(p), error = function(e) NULL); if (is.null(m)) return(NULL)
-    data.table(id = m$id %||% basename(dirname(p)), label = m$label %||% "", status = m$status %||% "?", started = m$started %||% "",
+    data.table(id = m$id %||% basename(dirname(p)), label = m$label %||% "", batch = m$batch %||% "", status = m$status %||% "?", started = m$started %||% "",
                model = basename(m$model_dir %||% ""), ecospace = m$ecospace %||% "", note = m$error %||% "") }), fill = TRUE)[order(-started)]
 }
 
