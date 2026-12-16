@@ -190,6 +190,8 @@ dir.create(esp_dir, recursive = TRUE, showWarnings = FALSE)
 terra::writeRaster(terra::ifel(is.na(depth), 0, depth), file.path(esp_dir, "depth_used.asc"),
                    filetype = "AAIGrid", NAflag = -9999, overwrite = TRUE, gdal = "DECIMAL_PRECISION=1")
 unlink(file.path(esp_dir, "depth_used.prj"))
+if (.esp_common) for (.f in c("sea_fraction.asc", "coast.asc"))                  # common grid: coastal layers next to the drivers
+  if (file.exists(file.path(dirname(ECOSPACE_DEPTH_FILE), .f))) file.copy(file.path(dirname(ECOSPACE_DEPTH_FILE), .f), file.path(esp_dir, .f), overwrite = TRUE)
 
 ## --- Helpers ---------------------------------------------------------------
 ## coarser base map -> area mean; finer -> bilinear (compared in metres)

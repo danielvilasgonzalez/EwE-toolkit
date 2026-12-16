@@ -25,7 +25,9 @@
 ##   COMMON_GRID_REGIONS   regions to build (NULL = all of the table)
 ##   COMMON_GRID_ARCMIN    resolutions in arc-minutes (default 30 15 10 6 5 2.5;
 ##                         a region's own arcmin column wins)
-##   COMMON_GRID_MIN_WATER share of the cell below sea level to be water (0.5)
+##   COMMON_GRID_MIN_WATER "balanced" (default): per grid, the share of the cell
+##                         below sea level (0.25-0.75) that makes the water
+##                         area equal to the true sea area; or a fixed share
 ##   COMMON_GRID_DIR       where to write (default <repo>/grids)
 ##
 ## OUTPUT (COMMON_GRID_DIR)
@@ -58,7 +60,7 @@ source(file.path(git_dir, "scripts", "lib_common_grids.R"))
 .cg_default("COMMON_GRID_DIR", file.path(git_dir, "grids"))
 .cg_default("COMMON_GRID_REGIONS", NULL)
 .cg_default("COMMON_GRID_ARCMIN", WMED_GRID_ARCMIN)
-.cg_default("COMMON_GRID_MIN_WATER", 0.5)
+.cg_default("COMMON_GRID_MIN_WATER", "balanced")                  # "balanced" = water area equals the true sea area; or a share, e.g. 0.5
 .cg_default("ECOSPACE_BATHY_FILE", file.path(pcloud_dir, "data", "Bathymetry", "EMODnet_WMed_1arcmin.tif"))
 
 dir.create(COMMON_GRID_DIR, recursive = TRUE, showWarnings = FALSE)
@@ -88,8 +90,8 @@ for (i in seq_len(nrow(regions))) {
                     error = function(e) { message("[05g] ", sp$id, " failed: ", conditionMessage(e)); NULL })
     if (is.null(row)) next
     rows[[sp$id]] <- row; specs[[sp$id]] <- sp
-    message(sprintf("[05g] %-26s %4d x %4d cells of %s' (~%.1f km), %6d water cells, %7.0f km2 (%.0f s)",
-                    sp$id, sp$ncol, sp$nrow, format(am), row$cell_km_ns, row$water_cells, row$water_km2,
+    message(sprintf("[05g] %-26s %4d x %4d cells of %s' (~%.1f km), %6d water cells, threshold %.2f, area %.3f x true, 0-50 m kept %.0f%%, isolated %d (%.0f s)",
+                    sp$id, sp$ncol, sp$nrow, format(am), row$cell_km_ns, row$water_cells, row$water_threshold, row$area_ratio, row$shelf_0_50m_kept_pct, row$isolated_cells_removed,
                     as.numeric(difftime(Sys.time(), t0, units = "secs"))))
   }
 }
@@ -186,12 +188,19 @@ writeLines(c(
   "",
   "Each folder `<region>_<arc-min>arcmin/` has:",
   "",
-  "- `depth.asc` - the Ecospace base map: mean depth (m) of the part of the cell below sea level, for cells with at least",
-  "  half their area below sea level (EMODnet bathymetry, 1 arc-min, exact block aggregates) and inside the region's GSAs; 0 = land or outside.",
+  "- `depth.asc` - the Ecospace base map: mean depth (m) of the part of each water cell below sea level (EMODnet bathymetry,",
+  "  1 arc-min, exact block aggregates); 0 = land or outside the region. Water cells: share below sea level at least the grid's",
+  "  threshold (chosen per grid so that the area of the water cells equals the true sea area of the region: `water_threshold`,",
+  "  `area_ratio` in the registry), most of their sea inside the region's GSAs, and connected to the open sea (lagoons cut off at",
+  "  this cell size are set to land).",
+  "- `sea_fraction.asc` - the true sea share of each water cell (1 offshore, less on the coast). Load it in Ecospace as a habitat",
+  "  map for all groups so each coastal cell's capacity matches the sea it really holds.",
+  "- `coast.asc` - 0 land/outside, 1 sea, 2 coastal water cell (part land), 3 coastal sea set to land, 4 isolated water set to land.",
   "- `water_fraction.asc` - share of each cell below sea level (whole box).",
   "- `gsa.asc` - GSA number of each water cell (0 = land or outside the West Med GSAs).",
   "",
-  "`grid_registry.csv` lists every grid (cells, corner, water cells and km2); `grid_nesting_check.csv` shows that each grid's water",
+  "`grid_registry.csv` lists every grid (cells, corner, water cells, true sea area and the share of the 0-50 m and 50-200 m seabed",
+  "kept in water cells: the coastal strip is the part a coarse grid represents worst - use 5 or 2.5 arc-min where it matters); `grid_nesting_check.csv` shows that each grid's water",
   "fraction equals the block mean of the next finer grid; `common_grids_overview.png` shows the regions.",
   "",
   "**Use**",

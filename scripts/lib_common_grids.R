@@ -25,10 +25,13 @@
 ##
 ## A GRID (folder <grids_dir>/<id>/, id = <region>_<arc-min>arcmin)
 ##   depth.asc           Ecospace base map: mean depth (m, > 0) of the part
-##                       of the cell below sea level, for cells with at least
-##                       min_water_fraction of their area below sea level
-##                       (EMODnet bathymetry, 1 arc-min) and inside the
-##                       region's GSAs; land and outside = 0.
+##                       of the cell below sea level, for the water cells
+##                       (rule in wmed_grid_build: balanced threshold, cut-off
+##                       lagoons removed) inside the region; land/outside = 0
+##   sea_fraction.asc    true sea share of each water cell (Ecospace habitat
+##                       map: capacity proportional to the real sea area)
+##   coast.asc           0 land, 1 sea, 2 coastal water cell, 3 coastal sea
+##                       set to land, 4 isolated water body set to land
 ##   water_fraction.asc  share of the cell below sea level (0-1), whole box
 ##   gsa.asc             GSA number of each water cell of the box (0 = land
 ##                       or outside the GSAs of the West Med file)
@@ -136,52 +139,104 @@ wmed_grid_template <- function(spec)
   if (d > 1L) b <- terra::disagg(b, d)
   list(b = b, fact = as.integer(round(f * d)))
 }
-wmed_grid_build <- function(spec, bathy, gsa_vect, grids_dir, min_water_fraction = 0.5, overwrite = TRUE) {
+## Which cells are water, and how the coast is kept true to the seabed:
+##   - share of each cell below sea level (sea fraction) and the share of
+##     that sea inside the region's GSAs, both from the 1' cells;
+##   - water = sea fraction >= threshold and most of the cell's sea in the
+##     region. min_water_fraction = "balanced" (default) picks, per grid, the
+##     threshold (0.25-0.75) that makes the area of the water cells equal to
+##     the true sea area of the region, so coarse grids neither inflate nor
+##     shrink the model area; a number fixes it (e.g. 0.5);
+##   - water bodies not connected to the open sea at this resolution
+##     (coastal lagoons cut off at the cell size, e.g. Lake Bizerte) are set
+##     to land: nothing can move in or out of them in Ecospace and the
+##     ocean products have no values there;
+##   - sea_fraction.asc: the true sea share of each water cell (1 offshore,
+##     < 1 on the coast). Load it as an Ecospace habitat map shared by all
+##     groups to make each coastal cell's capacity proportional to the sea
+##     it really holds (the area is then exact whatever the threshold);
+##   - coast.asc: 0 land/outside, 1 sea, 2 coastal water cell (part land),
+##     3 coastal sea cell set to land (sea fraction below the threshold),
+##     4 isolated water body set to land;
+##   - registry: true sea area, area of the water cells and their ratio,
+##     and the share of the true 0-50 m and 50-200 m seabed that lies in
+##     water cells (how well the coastal strip and the shelf are kept).
+wmed_grid_build <- function(spec, bathy, gsa_vect, grids_dir, min_water_fraction = "balanced", overwrite = TRUE) {
   tmpl <- wmed_grid_template(spec)
   bk <- .wg_block(bathy, spec)
-  sea <- bk$b < 0
-  frac <- terra::aggregate(sea * 1, bk$fact, fun = "mean", na.rm = TRUE)
-  dsum <- terra::aggregate(terra::ifel(sea, -bk$b, 0), bk$fact, fun = "sum", na.rm = TRUE)
-  nsea <- terra::aggregate(sea * 1, bk$fact, fun = "sum", na.rm = TRUE)
-  frac <- terra::resample(frac, tmpl, method = "near"); dsum <- terra::resample(dsum, tmpl, method = "near"); nsea <- terra::resample(nsea, tmpl, method = "near")
-  dmean <- dsum / nsea
-  water <- !is.na(frac) & frac >= min_water_fraction & nsea > 0
-  ## GSA of each water cell: the polygon under the cell centre; water cells
-  ## whose centre falls just outside (coast) take their neighbours' GSA
+  fine <- bk$b; k <- bk$fact
+  sea <- fine < 0
+  ## region at the fine (1' or finer) cells
+  reg_v <- if (length(spec$gsas)) gsa_vect[gsa_vect$gsa_num %in% spec$gsas, ] else NULL
+  reg1 <- if (!is.null(reg_v)) !is.na(terra::rasterize(reg_v, fine, field = 1, touches = FALSE)) else (fine * 0 + 1) > 0
+  a1 <- terra::cellSize(fine, unit = "km")
+  dep1 <- terra::ifel(sea, -fine, NA)
+  .agg <- function(r, fun = "sum") terra::resample(terra::aggregate(r, k, fun = fun, na.rm = TRUE), tmpl, method = "near")
+  frac <- .agg(sea * 1, "mean")
+  nsea <- .agg(sea * 1)
+  dmean <- .agg(terra::ifel(sea, -fine, 0)) / nsea
+  sea_reg <- .agg(sea & reg1)                              # sea cells of the region inside each cell
+  reg_share <- sea_reg / nsea                              # share of the cell's sea in the region
+  ## true areas (km2) of the region's sea and of its 0-50 m and 50-200 m seabed
+  .km <- function(m) terra::global(terra::mask(a1, m, maskvalues = c(NA, 0)), "sum", na.rm = TRUE)[1, 1]
+  true_km2 <- .km(sea & reg1)
+  s50 <- sea & reg1 & dep1 <= 50; s200 <- sea & reg1 & dep1 > 50 & dep1 <= 200
+  s50c <- .agg(terra::ifel(s50, a1, 0)); s200c <- .agg(terra::ifel(s200, a1, 0))
+  true50 <- .km(s50); true200 <- .km(s200)
+  ar <- .wg_cell_km2(tmpl)
+  inr <- !is.na(reg_share) & reg_share >= 0.5 & nsea > 0
+  .mask_t <- function(t) {
+    w_box <- !is.na(frac) & frac >= t & nsea > 0
+    ## keep only water connected to the largest water body of the box (the sea)
+    p <- terra::patches(terra::ifel(w_box, 1, NA), directions = 8)
+    tb <- table(terra::values(p, mat = FALSE))
+    iso <- if (length(tb) > 1) w_box & !is.na(p) & p != as.integer(names(tb)[which.max(tb)]) else w_box & FALSE
+    list(w = w_box & !iso & inr, iso = iso & inr)
+  }
+  .area <- function(m) terra::global(terra::mask(ar, m, maskvalues = c(NA, 0)), "sum", na.rm = TRUE)[1, 1]
+  if (identical(min_water_fraction, "balanced")) {
+    ts <- seq(0.25, 0.75, by = 0.05)
+    da <- vapply(ts, function(t) .area(.mask_t(t)$w) - true_km2, 0)
+    thr <- ts[which.min(abs(da))]
+  } else thr <- as.numeric(min_water_fraction)
+  mk <- .mask_t(thr); in_region <- mk$w
+  ## GSA of each water cell: the polygon under the cell centre; coastal
+  ## water cells whose centre falls just outside take their neighbours' GSA
   gsa <- terra::rasterize(gsa_vect, tmpl, field = "gsa_num", touches = FALSE)
-  gsa <- terra::mask(gsa, water, maskvalues = c(NA, 0))
+  w_any <- !is.na(frac) & frac >= thr & nsea > 0
+  gsa <- terra::mask(gsa, w_any, maskvalues = c(NA, 0))
   for (p in 1:3) {
-    gap <- water & is.na(gsa)
+    gap <- w_any & is.na(gsa)
     if (!isTRUE(as.logical(terra::global(gap, "max", na.rm = TRUE)[1, 1]))) break
     md <- terra::focal(gsa, w = 3, fun = "modal", na.rm = TRUE, na.policy = "only")
-    gsa <- terra::cover(gsa, terra::mask(md, water, maskvalues = c(NA, 0)))
-  }
-  in_region <- if (length(spec$gsas)) water & !is.na(gsa) & (gsa %in% spec$gsas) else water
-  ## close one-cell slivers between touching GSA polygons: a water cell
-  ## outside the region with region cells on both sides joins the region
-  if (length(spec$gsas)) {
-    ir <- terra::ifel(in_region, 1, 0)
-    ew <- terra::focal(ir, w = matrix(c(1, 0, 1), 1), fun = "min", na.rm = FALSE, fillvalue = 0)
-    ns <- terra::focal(ir, w = matrix(c(1, 0, 1), 3), fun = "min", na.rm = FALSE, fillvalue = 0)
-    in_region <- in_region | (water & (ew == 1 | ns == 1))
+    gsa <- terra::cover(gsa, terra::mask(md, w_any, maskvalues = c(NA, 0)))
   }
   depth <- terra::ifel(in_region, dmean, 0); depth <- terra::ifel(is.na(depth), 0, depth)
+  sfrac <- terra::ifel(in_region, frac, 0)
+  coast <- terra::ifel(in_region & frac >= 0.999, 1, terra::ifel(in_region, 2,
+           terra::ifel(mk$iso, 4, terra::ifel(inr & frac > 0 & !in_region, 3, 0))))
   gd <- file.path(grids_dir, spec$id); dir.create(gd, recursive = TRUE, showWarnings = FALSE)
   .w <- function(r, f, dec) { terra::writeRaster(r, file.path(gd, f), filetype = "AAIGrid", NAflag = -9999, overwrite = overwrite,
                                                  gdal = paste0("DECIMAL_PRECISION=", dec)); unlink(file.path(gd, sub("\\.asc$", ".prj", f))) }
   .w(depth, "depth.asc", 1)
+  .w(sfrac, "sea_fraction.asc", 3)
   .w(terra::ifel(is.na(frac), 0, frac), "water_fraction.asc", 3)
   .w(terra::ifel(is.na(gsa), 0, gsa), "gsa.asc", 0)
-  ar <- .wg_cell_km2(tmpl)
-  nw <- as.integer(terra::global(in_region, "sum", na.rm = TRUE)[1, 1])
-  km2 <- terra::global(terra::mask(ar, in_region, maskvalues = c(NA, 0)), "sum", na.rm = TRUE)[1, 1]
+  .w(terra::ifel(is.na(coast), 0, coast), "coast.asc", 0)
+  .n <- function(m) as.integer(terra::global(m, "sum", na.rm = TRUE)[1, 1])
+  .s <- function(r) terra::global(terra::mask(r, in_region, maskvalues = c(NA, 0)), "sum", na.rm = TRUE)[1, 1]
+  km2 <- .area(in_region)
   data.table(id = spec$id, region = spec$region, label = spec$label, gsas = paste(spec$gsas, collapse = " "),
              arcmin = spec$arcmin, cellsize_deg = spec$cellsize,
              cell_km_ew = round(spec$cellsize * 111.32 * cos(mean(c(spec$ymin, spec$ymax)) * pi / 180), 2),
              cell_km_ns = round(spec$cellsize * 110.57, 2),
              ncols = spec$ncol, nrows = spec$nrow, xllcorner = spec$xmin, yllcorner = spec$ymin,
              xmax = spec$xmax, ymax = spec$ymax, origin_x = spec$origin_x, origin_y = spec$origin_y,
-             water_cells = nw, water_km2 = round(km2), min_water_fraction = min_water_fraction,
+             water_cells = .n(in_region), coastal_cells = .n(in_region & frac < 0.999),
+             coastal_sea_cells_set_to_land = .n(inr & frac > 0 & !in_region & !mk$iso), isolated_cells_removed = .n(mk$iso),
+             water_threshold = thr, sea_km2_true = round(true_km2), water_km2 = round(km2),
+             water_km2_x_sea_fraction = round(.s(ar * frac)), area_ratio = round(km2 / true_km2, 3),
+             shelf_0_50m_kept_pct = round(100 * .s(s50c) / true50, 1), shelf_50_200m_kept_pct = round(100 * .s(s200c) / true200, 1),
              mean_depth_m = round(terra::global(terra::mask(depth, in_region, maskvalues = c(NA, 0)), "mean", na.rm = TRUE)[1, 1], 1),
              max_depth_m = round(terra::global(depth, "max", na.rm = TRUE)[1, 1]))
 }

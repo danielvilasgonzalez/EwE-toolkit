@@ -3065,11 +3065,25 @@ Regions (`grids/grid_regions.csv`, add a row for another one): West Med
 grid of the ESM downscaling workshop (0.1°, cell centres on round values,
 1° W–7° E, 35–44° N), kept as it is so its downscaled products fit
 without regridding. Each grid has `depth.asc` (the Ecospace base map:
-mean depth of the part of each cell below sea level, for cells at least
-half below sea level and inside the region's GSAs), `water_fraction.asc`
-and `gsa.asc`, all exact block aggregates of the 1′ EMODnet bathymetry,
-so the grids of one region agree across resolutions
+mean depth of the part of each water cell below sea level, for water
+cells inside the region's GSAs), `sea_fraction.asc`, `coast.asc`,
+`water_fraction.asc` and `gsa.asc`, all exact block aggregates of the 1′
+EMODnet bathymetry, so the grids of one region agree across resolutions
 (`grid_nesting_check.csv`).
+
+The coast is where a grid misrepresents the sea most, so it is handled
+explicitly. A cell is water when its share below sea level reaches a
+threshold chosen per grid (0.25–0.75) so that the area of the water cells
+equals the true sea area of the region (within about 1 % for every grid;
+a fixed 0.5 made the 30′ West Med grid about 10 % too large). Water
+bodies not connected to the open sea at the cell size (lagoons such as
+Lake Bizerte at 2.5′) are set to land. `sea_fraction.asc` gives the true
+sea share of each coastal cell; loaded as an Ecospace habitat map for all
+groups, it makes each cell's capacity match the sea it holds. The
+registry reports how much of the true 0–50 m and 50–200 m seabed lies in
+water cells: about 60–70 % of the 0–50 m strip at 10–30′, 80 % at 5′ and
+close to 90 % at 2.5′, so studies of coastal habitats (seagrass,
+nurseries, small-scale fleets) should use 5′ or finer.
 
 Maps go onto a grid with `wmed_to_grid()` (`lib_common_grids.R`), following
 the rule of the downscaling workshop, *fill the coast before
