@@ -112,7 +112,7 @@ dm_prompt <- function(pages_label = "", extra = "") {
 "Pages given: ", pages_label, ".\n\n",
 "RECORDS. One record per predator (or predator subgroup: size class, sex, season, area, year) x prey x table. Read EVERY diet table and every diet figure with values. ",
 "Copy names exactly as printed (predator_as_written, prey_as_written); give the English name (prey_english) and the scientific name in current use (prey_scientific, predator_scientific) only when you are sure; ",
-"for vague names (e.g. 'peces', 'crostacei n.i.', 'débris') give the lowest rank you are sure of and prey_rank = 'group' or 'material'. Never guess a species from a common name that could be several species.\n",
+"for vague names (e.g. 'peces', 'crostacei n.i.', 'd\u00e9bris') give the lowest rank you are sure of and prey_rank = 'group' or 'material'. Never guess a species from a common name that could be several species.\n",
 "VALUES. Only values printed in the source. Do not calculate, do not fill gaps. weight = % by weight (W), number = % by number (N), frequency = % frequency of occurrence (F, FO), iri = %IRI (if only IRI is printed, put it in iri and say so in comment), volume = % volume; ",
 "sia_* = mixing-model diet proportions (0-1). Set scale = 'fraction' when the table prints 0-1 instead of %. presence = 1 when the prey is only listed as present. ",
 "Rows that are sums of other rows (higher taxa above their species, totals): is_subtotal = true. Skip the 'Total' row and rows of empty stomachs.\n",
@@ -445,7 +445,8 @@ dm_export_xlsx <- function(file, de, newc, ref_row, log) {
 }
 
 ## --- Library: one folder per source ------------------------------------------
-dm_source_id <- function(file) paste0(gsub("[^A-Za-z0-9]+", "_", sub("\\.pdf$", "", basename(file), ignore.case = TRUE)) |> substr(1, 50), "_", format(Sys.time(), "%Y%m%d%H%M%S"))
+dm_source_id <- function(file) paste0(gsub("[^A-Za-z0-9]+", "_", sub("\\.pdf$", "", basename(file), ignore.case = TRUE)) |> substr(1, 50), "_",
+                                      format(Sys.time(), "%Y%m%d%H%M%S"), "_", paste(sample(c(letters, 0:9), 4, TRUE), collapse = ""))   # unique even within one second
 dm_save <- function(dir, state) { dir.create(dir, recursive = TRUE, showWarnings = FALSE); saveRDS(state, file.path(dir, "state.rds")) }
 dm_load <- function(dir) {
   f <- file.path(dir, "state.rds"); if (!file.exists(f)) return(NULL)
@@ -461,4 +462,204 @@ dm_library <- function(lib) {
                records = nrow(r), accepted = if (nrow(r)) sum(r$status == "accepted") else 0L,
                errors = if (nrow(r) && "severity" %in% names(r)) sum(r$severity == "error") else 0L,
                updated = format(file.mtime(file.path(x, "state.rds")), "%Y-%m-%d %H:%M")) }), fill = TRUE)[order(-updated)]
+}
+
+## =================================================================
+## Finding new sources
+## =================================================================
+## Trustworthy bibliographic indexes, searched through their APIs:
+##   OpenAlex  free, no key (an e-mail makes it faster); journals, books,
+##             theses and reports with their open-access PDF when there is
+##             one; retracted works are left out
+##   Crossref  free, no key; DOIs registered by the publishers
+##   Scopus    Elsevier's curated index; needs an API key (dev.elsevier.com)
+##             and an institutional subscription (the campus network or an
+##             institutional token)
+##   Semantic Scholar  free (a key raises the rate limit)
+## Google Scholar has no API and does not allow automated searching: the
+## app opens the same search in Google Scholar, and imports DOIs or the
+## CSV exported from Scopus, Web of Science or Publish or Perish.
+## Every result is scored on its title and abstract (diet terms, region,
+## predator) and flagged for trust: peer-reviewed journal, in DOAJ,
+## retracted, cited by.
+
+## search terms in several languages (titles and abstracts of older and
+## grey literature are often not in English)
+DM_DIET_TERMS <- c("diet", "feeding", "stomach content", "stomach contents", "trophic ecology", "food habits", "prey", "stable isotope",
+                   "metabarcoding", "dieta", "alimentaci\u00f3n", "contenido estomacal", "alimentazione", "contenuto stomacale",
+                   "r\u00e9gime alimentaire", "contenus stomacaux", "alimentaci\u00f3", "contingut estomacal")
+DM_REGION_TERMS <- c("Mediterranean", "Mediterr\u00e1neo", "Mediterraneo", "M\u00e9diterran\u00e9e", "Alboran", "Balearic", "Baleares", "Catalan",
+                     "Gulf of Lion", "Ligurian", "Tyrrhenian", "Sardinia", "Corsica", "Algeria", "Tunisia", "Sicily")   # search words
+DM_REGION_STEMS <- c("Mediterranean", "Mediterr\u00e1neo", "Mediterraneo", "M\u00e9diterran\u00e9e", "Mediterrani", "Alboran", "Balear", "Catal",
+                     "Gulf of Lion", "Golfe du Lion", "Golfo de Le\u00f3n", "Ligur", "Tyrrhen", "Tirren", "Sardini", "Sardegna", "Cors",
+                     "Algeria", "Alg\u00e9rie", "Tunisia", "Tunisie", "Sicil", "Ebro", "Valencia", "Murcia", "Provence", "Marseille", "Napoli", "Naples")
+
+.dm_get <- function(url, query = list(), headers = list(), timeout = 60) {
+  req <- httr2::request(url) |> httr2::req_url_query(!!!query) |> httr2::req_user_agent("DietMiner (EwE tool suite)") |>
+    httr2::req_timeout(timeout) |> httr2::req_error(is_error = function(r) FALSE) |>
+    httr2::req_retry(max_tries = 3, is_transient = function(r) httr2::resp_status(r) %in% c(429, 500, 502, 503))
+  if (length(headers)) req <- do.call(httr2::req_headers, c(list(req), headers))
+  r <- httr2::req_perform(req)
+  if (httr2::resp_status(r) >= 400) stop(sprintf("%s answered %d", httr2::url_parse(url)$hostname, httr2::resp_status(r)))
+  httr2::resp_body_json(r, simplifyVector = FALSE)
+}
+.dm_q <- function(x) ifelse(grepl(" ", x), paste0('"', x, '"'), x)
+## Boolean query: (diet terms) AND (region terms) [AND (predator terms)]
+dm_query <- function(predators = character(0), diet = DM_DIET_TERMS, region = DM_REGION_TERMS) {
+  g <- function(v) if (length(v)) paste0("(", paste(.dm_q(v), collapse = " OR "), ")") else NULL
+  paste(c(g(diet), g(region), g(predators)), collapse = " AND ")
+}
+.dm_s <- function(x) if (is.null(x) || !length(x)) NA_character_ else as.character(unlist(x)[1])
+.dm_abstract_oa <- function(inv) {
+  if (is.null(inv) || !length(inv)) return(NA_character_)
+  pos <- unlist(lapply(names(inv), function(w) setNames(unlist(inv[[w]]), rep(w, length(inv[[w]])))))
+  paste(names(sort(pos)), collapse = " ")
+}
+.dm_doi <- function(x) { x <- tolower(trimws(as.character(x))); x <- sub("^https?://(dx\\.)?doi\\.org/", "", x); x[!nzchar(x)] <- NA; x }
+
+dm_search_openalex <- function(query, years = c(1900, as.integer(format(Sys.Date(), "%Y"))), n = 200, email = "") {
+  out <- list(); cursor <- "*"
+  filt <- sprintf("from_publication_date:%d-01-01,to_publication_date:%d-12-31,is_retracted:false", years[1], years[2])
+  while (length(out) < n && !is.null(cursor)) {
+    q <- list(search = query, filter = filt, `per-page` = min(200, n), cursor = cursor,
+              select = "id,doi,title,publication_year,type,language,cited_by_count,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,is_retracted")
+    if (nzchar(email)) q$mailto <- email
+    j <- .dm_get("https://api.openalex.org/works", q)
+    if (!length(j$results)) break
+    out <- c(out, j$results); cursor <- j$meta$next_cursor
+  }
+  rbindlist(lapply(out[seq_len(min(n, length(out)))], function(w) {
+    src <- w$primary_location$source
+    au <- vapply(w$authorships %||% list(), function(a) .dm_s(a$author$display_name), "")
+    data.table(doi = .dm_doi(.dm_s(w$doi)), title = .dm_s(w$title), year = as.integer(.dm_s(w$publication_year)),
+               authors = paste(head(au, 3), collapse = "; "), n_authors = length(au),
+               journal = .dm_s(src$display_name), source_type = .dm_s(src$type), work_type = .dm_s(w$type), language = .dm_s(w$language),
+               in_doaj = isTRUE(src$is_in_doaj), retracted = isTRUE(w$is_retracted), cited_by = as.integer(.dm_s(w$cited_by_count)),
+               open_access = isTRUE(w$open_access$is_oa), pdf_url = .dm_s(w$best_oa_location$pdf_url),
+               landing_url = .dm_s(w$best_oa_location$landing_page_url %||% w$primary_location$landing_page_url),
+               abstract = .dm_abstract_oa(w$abstract_inverted_index), found_in = "OpenAlex")
+  }), fill = TRUE)
+}
+dm_search_crossref <- function(query_words, years = c(1900, as.integer(format(Sys.Date(), "%Y"))), n = 200, email = "") {
+  q <- list(query.bibliographic = query_words, rows = min(n, 1000),
+            filter = sprintf("from-pub-date:%d,until-pub-date:%d,type:journal-article", years[1], years[2]),
+            select = "DOI,title,container-title,issued,author,language,is-referenced-by-count,abstract,link,type")
+  if (nzchar(email)) q$mailto <- email
+  j <- .dm_get("https://api.crossref.org/works", q)
+  rbindlist(lapply(j$message$items %||% list(), function(w) {
+    au <- vapply(w$author %||% list(), function(a) paste(a$family %||% "", a$given %||% ""), "")
+    pdf <- Filter(function(l) identical(l$`content-type`, "application/pdf"), w$link %||% list())
+    data.table(doi = .dm_doi(.dm_s(w$DOI)), title = .dm_s(w$title), year = as.integer(.dm_s(w$issued$`date-parts`[[1]][[1]])),
+               authors = paste(head(au, 3), collapse = "; "), n_authors = length(au), journal = .dm_s(w$`container-title`),
+               source_type = "journal", work_type = .dm_s(w$type), language = .dm_s(w$language), in_doaj = NA, retracted = FALSE,
+               cited_by = as.integer(.dm_s(w$`is-referenced-by-count`)), open_access = NA,
+               pdf_url = if (length(pdf)) .dm_s(pdf[[1]]$URL) else NA_character_, landing_url = paste0("https://doi.org/", .dm_s(w$DOI)),
+               abstract = gsub("<[^>]+>", "", .dm_s(w$abstract)), found_in = "Crossref")
+  }), fill = TRUE)
+}
+## Scopus: TITLE-ABS-KEY query; key from the app or SCOPUS_API_KEY / ELSEVIER_API_KEY;
+## inst_token only if the institution gave one
+dm_search_scopus <- function(diet, region, predators = character(0), years = c(1900, as.integer(format(Sys.Date(), "%Y"))), n = 200,
+                             key = Sys.getenv("SCOPUS_API_KEY", Sys.getenv("ELSEVIER_API_KEY")), inst_token = Sys.getenv("SCOPUS_INSTTOKEN")) {
+  if (!nzchar(key)) stop("Scopus needs an API key (dev.elsevier.com) and access through your institution.")
+  g <- function(v) if (length(v)) paste0("TITLE-ABS-KEY(", paste(.dm_q(v), collapse = " OR "), ")") else NULL
+  q <- paste(c(g(diet), g(region), g(predators), sprintf("PUBYEAR > %d AND PUBYEAR < %d", years[1] - 1, years[2] + 1)), collapse = " AND ")
+  h <- list(`X-ELS-APIKey` = key, Accept = "application/json"); if (nzchar(inst_token)) h$`X-ELS-Insttoken` <- inst_token
+  out <- list(); start <- 0
+  while (length(out) < n) {
+    j <- .dm_get("https://api.elsevier.com/content/search/scopus", list(query = q, count = 25, start = start), h)
+    e <- j$`search-results`$entry %||% list(); if (!length(e) || !is.null(e[[1]]$error)) break
+    out <- c(out, e); start <- start + length(e)
+    if (start >= as.integer(j$`search-results`$`opensearch:totalResults` %||% 0)) break
+  }
+  rbindlist(lapply(out[seq_len(min(n, length(out)))], function(w) data.table(
+    doi = .dm_doi(.dm_s(w$`prism:doi`)), title = .dm_s(w$`dc:title`), year = as.integer(substr(.dm_s(w$`prism:coverDate`), 1, 4)),
+    authors = .dm_s(w$`dc:creator`), n_authors = NA_integer_, journal = .dm_s(w$`prism:publicationName`), source_type = "journal",
+    work_type = .dm_s(w$subtypeDescription), language = NA_character_, in_doaj = NA, retracted = FALSE,
+    cited_by = as.integer(.dm_s(w$`citedby-count`)), open_access = identical(.dm_s(w$openaccess), "1"), pdf_url = NA_character_,
+    landing_url = if (!is.na(.dm_s(w$`prism:doi`))) paste0("https://doi.org/", .dm_s(w$`prism:doi`)) else NA_character_,
+    abstract = NA_character_, found_in = "Scopus")), fill = TRUE)
+}
+dm_search_semantic <- function(query_words, years = c(1900, as.integer(format(Sys.Date(), "%Y"))), n = 100, key = Sys.getenv("S2_API_KEY")) {
+  j <- .dm_get("https://api.semanticscholar.org/graph/v1/paper/search",
+               list(query = query_words, year = paste0(years[1], "-", years[2]), limit = min(n, 100),
+                    fields = "title,year,venue,externalIds,openAccessPdf,citationCount,abstract,publicationTypes,authors"),
+               if (nzchar(key)) list(`x-api-key` = key) else list())
+  rbindlist(lapply(j$data %||% list(), function(w) data.table(
+    doi = .dm_doi(.dm_s(w$externalIds$DOI)), title = .dm_s(w$title), year = as.integer(.dm_s(w$year)),
+    authors = paste(head(vapply(w$authors %||% list(), function(a) .dm_s(a$name), ""), 3), collapse = "; "), n_authors = length(w$authors %||% list()),
+    journal = .dm_s(w$venue), source_type = if ("JournalArticle" %in% unlist(w$publicationTypes)) "journal" else NA_character_,
+    work_type = paste(unlist(w$publicationTypes), collapse = ";"), language = NA_character_, in_doaj = NA, retracted = FALSE,
+    cited_by = as.integer(.dm_s(w$citationCount)), open_access = !is.null(w$openAccessPdf), pdf_url = .dm_s(w$openAccessPdf$url),
+    landing_url = if (!is.na(.dm_s(w$externalIds$DOI))) paste0("https://doi.org/", .dm_s(w$externalIds$DOI)) else NA_character_,
+    abstract = .dm_s(w$abstract), found_in = "Semantic Scholar")), fill = TRUE)
+}
+## Records of given DOIs (from a Scopus / Web of Science / Scholar export or typed)
+dm_lookup_dois <- function(dois, email = "") {
+  dois <- unique(na.omit(.dm_doi(dois))); if (!length(dois)) return(data.table())
+  rbindlist(lapply(split(dois, ceiling(seq_along(dois) / 50)), function(d)
+    tryCatch({ q <- paste0("doi:", paste(d, collapse = "|"))
+      r <- dm_search_openalex_filter(q, email); r[, found_in := "imported"] }, error = function(e) data.table())), fill = TRUE)
+}
+dm_search_openalex_filter <- function(filter, email = "") {
+  q <- list(filter = filter, `per-page` = 50,
+            select = "id,doi,title,publication_year,type,language,cited_by_count,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,is_retracted")
+  if (nzchar(email)) q$mailto <- email
+  j <- .dm_get("https://api.openalex.org/works", q)
+  f <- function(w) { src <- w$primary_location$source; au <- vapply(w$authorships %||% list(), function(a) .dm_s(a$author$display_name), "")
+    data.table(doi = .dm_doi(.dm_s(w$doi)), title = .dm_s(w$title), year = as.integer(.dm_s(w$publication_year)), authors = paste(head(au, 3), collapse = "; "),
+               n_authors = length(au), journal = .dm_s(src$display_name), source_type = .dm_s(src$type), work_type = .dm_s(w$type), language = .dm_s(w$language),
+               in_doaj = isTRUE(src$is_in_doaj), retracted = isTRUE(w$is_retracted), cited_by = as.integer(.dm_s(w$cited_by_count)),
+               open_access = isTRUE(w$open_access$is_oa), pdf_url = .dm_s(w$best_oa_location$pdf_url),
+               landing_url = .dm_s(w$best_oa_location$landing_page_url %||% w$primary_location$landing_page_url),
+               abstract = .dm_abstract_oa(w$abstract_inverted_index), found_in = "OpenAlex") }
+  rbindlist(lapply(j$results %||% list(), f), fill = TRUE)
+}
+## DOIs from an export: any column named like DOI (CSV, ; or , separated)
+dm_dois_from_file <- function(path) {
+  d <- tryCatch(fread(path, sep = "auto", encoding = "UTF-8", fill = TRUE), error = function(e) data.table())
+  k <- grep("^doi$|\\bdoi\\b", names(d), ignore.case = TRUE)[1]
+  if (!is.na(k)) return(.dm_doi(d[[k]]))
+  regmatches(readLines(path, warn = FALSE), gregexpr("10\\.[0-9]{4,9}/[^[:space:]\";,]+", readLines(path, warn = FALSE))) |> unlist() |> .dm_doi()
+}
+## Merge the indexes (same DOI, else same title), score and flag
+.dm_ntitle <- function(x) gsub("[^a-z0-9]", "", tolower(x))
+dm_merge_results <- function(res, predators = character(0), known_dois = character(0), known_titles = character(0)) {
+  x <- rbindlist(res, fill = TRUE); if (!nrow(x)) return(x)
+  x[, key := ifelse(!is.na(doi), doi, .dm_ntitle(title))]
+  x <- x[, .(doi = doi[!is.na(doi)][1] %||% NA_character_, title = title[which.max(nchar(title))], year = year[!is.na(year)][1] %||% NA_integer_,
+             authors = authors[nzchar(authors)][1] %||% NA_character_, journal = journal[!is.na(journal)][1] %||% NA_character_,
+             source_type = source_type[!is.na(source_type)][1] %||% NA_character_, work_type = work_type[!is.na(work_type)][1] %||% NA_character_,
+             language = language[!is.na(language)][1] %||% NA_character_, in_doaj = any(in_doaj %in% TRUE), retracted = any(retracted %in% TRUE),
+             cited_by = as.numeric(suppressWarnings(max(cited_by, na.rm = TRUE))), open_access = any(open_access %in% TRUE),
+             pdf_url = pdf_url[!is.na(pdf_url)][1] %||% NA_character_, landing_url = landing_url[!is.na(landing_url)][1] %||% NA_character_,
+             abstract = abstract[which.max(nchar(ifelse(is.na(abstract), "", abstract)))], found_in = paste(sort(unique(found_in)), collapse = "; ")), by = key]
+  x[!is.finite(cited_by), cited_by := NA_real_]
+  x <- x[!retracted %in% TRUE]
+  txt <- enc2utf8(tolower(paste(x$title, x$abstract)))
+  hit <- function(terms) vapply(txt, function(t) sum(vapply(enc2utf8(tolower(terms)), function(w) grepl(w, t, fixed = TRUE, useBytes = TRUE), TRUE)), 0L, USE.NAMES = FALSE)
+  x[, `:=`(diet_terms = hit(DM_DIET_TERMS), region_terms = hit(DM_REGION_STEMS), predator_terms = if (length(predators)) hit(predators) else NA_integer_)]
+  x[, score := pmin(diet_terms, 3) * 2 + pmin(region_terms, 2) + ifelse(is.na(predator_terms), 0, pmin(predator_terms, 2) * 2) + (!is.na(abstract)) * 0.5]
+  x[, trust := fifelse(source_type %in% "journal" | work_type %in% c("article", "review", "journal-article"), "peer-reviewed journal",
+               fifelse(work_type %in% c("dissertation", "report", "book", "book-chapter"), work_type, "other (check)"))]
+  x[, in_library := (!is.na(doi) & doi %in% .dm_doi(known_dois)) | .dm_ntitle(title) %in% .dm_ntitle(known_titles)]
+  setorder(x, -score, -year)
+  x[, key := NULL][]
+}
+## Titles of the references already in the database (template Reference_list)
+dm_known_references <- function(template_path) {
+  sh <- tryCatch(readxl::excel_sheets(template_path), error = function(e) character(0))
+  if (!"Reference_list" %in% sh) return(character(0))
+  r <- readxl::read_excel(template_path, "Reference_list", col_types = "text")
+  k <- grep("References", names(r))[1]; if (is.na(k)) character(0) else na.omit(r[[k]])
+}
+## Download an open-access PDF into a new library folder
+dm_download_pdf <- function(url, lib, meta) {
+  id <- dm_source_id(paste0(substr(gsub("[^A-Za-z0-9]+", "_", meta$title %||% "source"), 1, 40), ".pdf")); d <- file.path(lib, id)
+  dir.create(d, showWarnings = FALSE); f <- file.path(d, "source.pdf")
+  r <- httr2::request(url) |> httr2::req_user_agent("DietMiner (EwE tool suite)") |> httr2::req_timeout(120) |>
+    httr2::req_error(is_error = function(r) FALSE) |> httr2::req_perform(path = f)
+  ok <- httr2::resp_status(r) < 400 && file.exists(f) && identical(readBin(f, "raw", 4), charToRaw("%PDF"))
+  if (!ok) { unlink(d, recursive = TRUE); stop("not a PDF at ", url, " (the publisher may need a login: open the link and download it)") }
+  dm_save(d, list(meta = meta, study = list(), records = data.table(), log = data.table())); id
 }

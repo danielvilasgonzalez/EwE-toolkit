@@ -609,7 +609,8 @@ tagList(
         gl.eachLayer(function (l) {
           var g = l.feature.properties.gsa_num;
           if (seen[g]) return; seen[g] = true;
-          L.marker(l.getBounds().getCenter(), { interactive: false, pane: 'wmGsa',
+          var lp = window.wmLabelPoint ? window.wmLabelPoint(l.feature.geometry) : null;
+          L.marker(lp ? [lp[1], lp[0]] : l.getBounds().getCenter(), { interactive: false, pane: 'wmGsa',
             icon: L.divIcon({ className: 'wm-gsa-lab', html: 'GSA ' + g, iconSize: null }) }).addTo(map);
         });
       }
@@ -709,6 +710,43 @@ tagList(
     document.head.appendChild(s);
     setTimeout(function () { fin(!!window.maplibregl); }, 8000);
   }
+
+  // Label point of a GSA: the point of its largest polygon farthest from any
+  // edge (polylabel, Agafonkin 2016). The mean of the vertices sat on the
+  // coast where the coastline is finely drawn (GSA 3, 4, 12).
+  window.wmLabelPoint = window.wmLabelPoint || function (geom) {
+    var polys = geom.type === 'MultiPolygon' ? geom.coordinates : [geom.coordinates], poly = null, bestA = -1;
+    polys.forEach(function (p) { var r = p[0], a = 0;
+      for (var i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]);
+      a = Math.abs(a / 2); if (a > bestA) { bestA = a; poly = p; } });
+    var kx = Math.cos(((function () { var y0 = 90, y1 = -90; poly[0].forEach(function (q) { y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }); return (y0 + y1) / 2; })()) * Math.PI / 180);
+    var P = poly.map(function (r) { return r.map(function (q) { return [q[0] * kx, q[1]]; }); });
+    function dist(x, y) {
+      var inside = false, d2 = Infinity;
+      P.forEach(function (r) { for (var i = 0, j = r.length - 1; i < r.length; j = i++) {
+        var a = r[i], b = r[j];
+        if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+        var dx = b[0] - a[0], dy = b[1] - a[1], t = (dx || dy) ? ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy) : 0;
+        t = Math.max(0, Math.min(1, t)); var ex = a[0] + t * dx - x, ey = a[1] + t * dy - y; d2 = Math.min(d2, ex * ex + ey * ey); } });
+      return (inside ? 1 : -1) * Math.sqrt(d2);
+    }
+    function cell(x, y, h) { var d = dist(x, y); return { x: x, y: y, h: h, d: d, max: d + h * Math.SQRT2 }; }
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    P[0].forEach(function (q) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
+    var size = Math.min(x1 - x0, y1 - y0), h = size / 2, cells = [];
+    if (!(size > 0)) return [x0 / kx, y0];
+    for (var x = x0; x < x1; x += size) for (var y = y0; y < y1; y += size) cells.push(cell(x + h, y + h, h));
+    var best = cell((x0 + x1) / 2, (y0 + y1) / 2, 0);
+    while (cells.length) {
+      cells.sort(function (a, b) { return a.max - b.max; });
+      var c = cells.pop();
+      if (c.d > best.d) best = c;
+      if (c.max - best.d <= 0.01) continue;
+      h = c.h / 2;
+      cells.push(cell(c.x - h, c.y - h, h), cell(c.x + h, c.y - h, h), cell(c.x - h, c.y + h, h), cell(c.x + h, c.y + h, h));
+    }
+    return [best.x / kx, best.y];
+  };
   function initGL() {
     var data = null;
     try { data = JSON.parse(document.getElementById('wm-gsa-geojson').textContent); } catch (e) {}
@@ -841,16 +879,11 @@ tagList(
     }
     map.on('load', function () {
       view(false);
-      // GSA numbers, at the centre of each GSA's largest polygon
+      // GSA numbers, at the point of each GSA's largest polygon farthest from its edges
       var seen = {};
       data.features.forEach(function (f) {
         var n = f.properties.gsa_num; if (n == null || seen[n]) return;
-        var best = null, bestA = -1;
-        (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates]).forEach(function (p) {
-          var r = p[0], sx = 0, sy = 0, a = [180, 90, -180, -90];
-          r.forEach(function (q) { sx += q[0]; sy += q[1]; a[0] = Math.min(a[0], q[0]); a[1] = Math.min(a[1], q[1]); a[2] = Math.max(a[2], q[0]); a[3] = Math.max(a[3], q[1]); });
-          var ar = (a[2] - a[0]) * (a[3] - a[1]); if (ar > bestA) { bestA = ar; best = [sx / r.length, sy / r.length]; }
-        });
+        var best = window.wmLabelPoint(f.geometry);
         seen[n] = true;
         var lab = document.createElement('div'); lab.className = 'wm-gl-gsa'; lab.textContent = n;
         new maplibregl.Marker({ element: lab }).setLngLat(best).addTo(map);

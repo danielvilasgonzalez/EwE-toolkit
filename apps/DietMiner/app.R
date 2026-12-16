@@ -10,14 +10,18 @@
 ## trophic database (metaweb template, DATA_ENTRY tab), ready for dietcalcR
 ## and WMed-EwEbuilder.
 ##
-##   1 Sources   the metaweb template; the library of sources (one folder
+##   1 Find      new sources from trustworthy indexes (OpenAlex, Crossref,
+##               Scopus with a key, Semantic Scholar; Google Scholar opened in
+##               the browser, its exports imported), scored, screened, and
+##               open-access PDFs added to the library
+##   2 Sources   the metaweb template; the library of sources (one folder
 ##               each, kept between sessions); add PDFs; the reference
-##   2 Extract   engine: Claude API (best on tables, scans and old
+##   3 Extract   engine: Claude API (best on tables, scans and old
 ##               languages; the pages are sent to Anthropic) or a local
 ##               model with Ollama (nothing leaves the computer); pages
-##   3 Validate  records with their checks and codes, the page beside the
+##   4 Validate  records with their checks and codes, the page beside the
 ##               selected record, accept / reject / edit, second reading
-##   4 Export    DATA_ENTRY rows (template columns), new taxonomic codes,
+##   5 Export    DATA_ENTRY rows (template columns), new taxonomic codes,
 ##               reference row and the extraction log (.xlsx, .csv)
 ##
 ## Start it from R in the repository folder:  shiny::runApp("apps/DietMiner")
@@ -52,7 +56,38 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
     .dm-ev{font-family:monospace;background:#f6f6f2;padding:6px;border-radius:4px;white-space:pre-wrap}
     .sev-error{background:#f8d7da!important} .sev-warn{background:#fff3cd!important}"))),
 
-  bslib::nav_panel("1 Sources",
+  bslib::nav_panel("1 Find",
+    bslib::layout_columns(col_widths = c(5, 7),
+      .card("Search",
+        .help("Searches bibliographic indexes for papers, theses and reports with diet data. Words of one box are joined with OR, the boxes with AND."),
+        textInput("s_pred", "Predators (scientific and common names, any language; comma separated; empty = any)", width = "100%",
+                  placeholder = "e.g. Merluccius merluccius, hake, merluza, nasello, merlu"),
+        textAreaInput("s_diet", "Diet words", paste(DM_DIET_TERMS, collapse = ", "), rows = 3, width = "100%"),
+        textAreaInput("s_region", "Region words", paste(DM_REGION_TERMS, collapse = ", "), rows = 2, width = "100%"),
+        fluidRow(column(4, numericInput("s_y0", "From", 1950, width = "100%")), column(4, numericInput("s_y1", "To", as.integer(format(Sys.Date(), "%Y")), width = "100%")),
+                 column(4, numericInput("s_n", "Results per index", 200, min = 10, max = 2000, width = "100%"))),
+        checkboxGroupInput("s_idx", "Indexes", c("OpenAlex" = "openalex", "Crossref" = "crossref", "Semantic Scholar" = "semantic", "Scopus" = "scopus"),
+                           selected = c("openalex", "crossref"), inline = TRUE),
+        conditionalPanel("input.s_idx.indexOf('scopus') > -1",
+          passwordInput("s_scopus", "Scopus API key (empty = SCOPUS_API_KEY of the environment; kept in memory only)", width = "100%"),
+          .help("Free key at dev.elsevier.com; Scopus answers only from your institution's network (or with an institutional token, SCOPUS_INSTTOKEN).")),
+        textInput("s_email", "Your e-mail (OpenAlex and Crossref answer faster to identified users; optional)", value = .settings()$email %||% "", width = "100%"),
+        actionButton("s_go", "Search", class = "btn-success"), uiOutput("s_scholar", inline = TRUE),
+        tags$hr(),
+        tags$h6("Import from Google Scholar, Scopus, Web of Science..."),
+        .help("Google Scholar cannot be searched automatically: run the search there (button above), or in Scopus / Web of Science, export the results (CSV with a DOI column, or Publish or Perish CSV), and import them; or paste DOIs."),
+        fileInput("s_file", NULL, accept = c(".csv", ".txt", ".ris", ".bib"), buttonLabel = "Export file", width = "100%"),
+        textAreaInput("s_dois", "DOIs (one per line)", rows = 3, width = "100%"),
+        actionButton("s_import", "Look them up")),
+      .card("Results", uiOutput("s_info"),
+        fluidRow(column(12,
+          actionButton("s_inc", "Include selected"), actionButton("s_exc", "Exclude selected", class = "ms-1"),
+          actionButton("s_add", "Add open-access PDFs of selected to the library", class = "btn-primary ms-1"),
+          downloadButton("s_dl", "Results (.csv)", class = "ms-1"))),
+        selectInput("s_show", NULL, c("To screen" = "new", "Included" = "include", "Excluded" = "exclude", "All" = "all"), width = "220px"),
+        DT::DTOutput("s_tbl"), uiOutput("s_abs")))),
+
+  bslib::nav_panel("2 Sources",
     bslib::layout_columns(col_widths = c(5, 7),
       .card("Metaweb template",
         .help("The group's metaweb file (data_entry_metaweb.xlsx, even an empty copy): DietMiner takes the DATA_ENTRY columns, the taxonomic codes, the non-taxonomic groups and the regions from it."),
@@ -76,7 +111,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       .help("Filled from the source after the extraction when empty; the regions are the template's lists (Region tab)."),
       actionButton("save_meta", "Save"))),
 
-  bslib::nav_panel("2 Extract",
+  bslib::nav_panel("3 Extract",
     bslib::layout_columns(col_widths = c(5, 7),
       .card("Engine",
         radioButtons("engine", NULL, c("Claude API" = "claude", "Local model (Ollama)" = "ollama"), inline = TRUE),
@@ -97,7 +132,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         .help(class = "mt-2", "Second reading: the model checks each record against its page and says agree / wrong / unsure (column verdict).")),
       .card("Extraction log", tableOutput("log_tbl"), uiOutput("study_box")))),
 
-  bslib::nav_panel("3 Validate",
+  bslib::nav_panel("4 Validate",
     bslib::layout_columns(col_widths = c(12),
       .card("Checks", uiOutput("val_summary"),
         fluidRow(column(3, selectInput("f_sev", "Show", c("All" = "all", "Errors" = "error", "Warnings" = "warn", "OK" = "ok", "Pending" = "pending"), width = "100%")),
@@ -114,7 +149,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         textInput("code_q", "Find a code in the template", placeholder = "e.g. Merluccius, Nephrops, detritus", width = "100%"),
         tableOutput("code_hits")))),
 
-  bslib::nav_panel("4 Export",
+  bslib::nav_panel("5 Export",
     .card("Records to export",
       fluidRow(column(4, checkboxGroupInput("x_status", "Status", c("accepted", "pending"), selected = "accepted")),
                column(4, checkboxInput("x_sub", "Leave out subtotal rows", TRUE), checkboxInput("x_err", "Leave out records with errors", TRUE)),
@@ -127,6 +162,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
 
   bslib::nav_panel("About", .card("How DietMiner works",
     tags$ol(
+      tags$li("New sources come from bibliographic indexes (OpenAlex, Crossref, Semantic Scholar, Scopus with a key) or from DOIs and exports of Google Scholar, Scopus or Web of Science; retracted works are left out and each work shows if it is a peer-reviewed journal paper, in DOAJ, cited, and already in the database."),
       tags$li("A source is read in chunks of pages. The model returns the study (reference, method, years, place) and one record per predator subgroup x prey x table, with the names as printed, their English and scientific names, the values as printed, the page, the table and the row copied verbatim."),
       tags$li("Names become the template's codes: scientific name, old name, genus, or a non-taxonomic group (detritus, unidentified fish, plastic...). Names not in the template get a proposed code in its style (Genu_spe) and go to New_taxonomic_codes."),
       tags$li("Checks: values in range (0-100 %, SIA 0-1), each diet's %W, %N and %IRI summing to about 100 (subtotal rows left out), stomachs a positive whole number, years before publication, places in the Mediterranean, codes of the template's lists (method, life stage, season, month), duplicates, low-confidence and figure readings, and for PDFs with text that each value is printed on its page."),
@@ -137,6 +173,92 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
 
 server <- function(input, output, session) {
   rv <- reactiveValues(ref = NULL, src = NULL, dir = NULL, state = NULL, tick = 0, page = NULL)
+  ## --- 1 Find ---------------------------------------------------------------
+  SEARCH_DIR <- file.path(LIB_DIR, "search"); dir.create(SEARCH_DIR, showWarnings = FALSE)
+  .scr_file <- file.path(SEARCH_DIR, "screening.csv")
+  .scr <- function() if (file.exists(.scr_file)) fread(.scr_file, sep = ";", colClasses = "character") else data.table(item = character(0), decision = character(0), date = character(0))
+  .terms <- function(x) { v <- trimws(strsplit(x %||% "", ",")[[1]]); v[nzchar(v)] }
+  sres <- reactiveVal(if (file.exists(file.path(SEARCH_DIR, "last_results.rds"))) readRDS(file.path(SEARCH_DIR, "last_results.rds")) else data.table())
+  stick <- reactiveVal(0)
+  .known <- function() {
+    m <- lapply(list.dirs(LIB_DIR, recursive = FALSE), function(d) dm_load(d)$meta)
+    list(dois = unlist(lapply(m, function(x) x$doi %||% NA)), titles = c(unlist(lapply(m, function(x) x$title %||% x$reference %||% NA)),
+         if (nzchar(input$tpl_path) && file.exists(input$tpl_path)) dm_known_references(input$tpl_path) else character(0)))
+  }
+  .finish <- function(res) {
+    k <- .known(); x <- dm_merge_results(res, .terms(input$s_pred), k$dois, k$titles)
+    if (nrow(x)) x[, item := ifelse(!is.na(doi), doi, .dm_ntitle(title))]
+    saveRDS(x, file.path(SEARCH_DIR, "last_results.rds")); sres(x)
+  }
+  observeEvent(input$s_go, {
+    if (!length(input$s_idx)) return(showNotification("Choose at least one index.", type = "warning"))
+    .save_settings(email = input$s_email)
+    yrs <- c(input$s_y0, input$s_y1); pred <- .terms(input$s_pred); diet <- .terms(input$s_diet); reg <- .terms(input$s_region)
+    q <- dm_query(pred, diet, reg); words <- paste(c(pred[1:min(2, length(pred))], "diet", "stomach contents", "Mediterranean"), collapse = " ")
+    res <- list(); errs <- character(0)
+    withProgress(message = "Searching", value = 0, {
+      for (ix in input$s_idx) {
+        incProgress(1 / length(input$s_idx), detail = ix)
+        r <- tryCatch(switch(ix,
+          openalex = dm_search_openalex(q, yrs, input$s_n, input$s_email),
+          crossref = dm_search_crossref(words, yrs, input$s_n, input$s_email),
+          semantic = dm_search_semantic(words, yrs, min(100, input$s_n)),
+          scopus = dm_search_scopus(diet, reg, pred, yrs, input$s_n, if (nzchar(input$s_scopus)) input$s_scopus else Sys.getenv("SCOPUS_API_KEY", Sys.getenv("ELSEVIER_API_KEY")))),
+          error = function(e) { errs <<- c(errs, paste0(ix, ": ", conditionMessage(e))); NULL })
+        if (!is.null(r) && nrow(r)) res[[ix]] <- r
+      }
+    })
+    .finish(res)
+    showNotification(sprintf("%d works found (%s).%s", nrow(sres()), paste(sprintf("%s %d", names(res), vapply(res, nrow, 1L)), collapse = ", "),
+                             if (length(errs)) paste0(" Not answered: ", paste(errs, collapse = "; ")) else ""), type = if (length(errs)) "warning" else "message", duration = 12)
+  })
+  output$s_scholar <- renderUI({
+    pred <- .terms(input$s_pred); q <- paste(c(if (length(pred)) paste0("(", paste(.dm_q(pred), collapse = " OR "), ")"),
+                                              "(diet OR \"stomach contents\" OR \"feeding habits\")", "Mediterranean"), collapse = " ")
+    tags$a(class = "btn btn-outline-secondary ms-1", target = "_blank",
+           href = paste0("https://scholar.google.com/scholar?q=", utils::URLencode(q, reserved = TRUE), "&as_ylo=", input$s_y0, "&as_yhi=", input$s_y1),
+           "Open the search in Google Scholar")
+  })
+  observeEvent(input$s_import, {
+    d <- c(.dm_doi(strsplit(input$s_dois %||% "", "[[:space:],;]+")[[1]]), if (!is.null(input$s_file)) dm_dois_from_file(input$s_file$datapath))
+    d <- unique(na.omit(d[grepl("^10\\.", d)])); if (!length(d)) return(showNotification("No DOIs found.", type = "warning"))
+    r <- withProgress(message = "Looking up the DOIs", value = 0.5, tryCatch(dm_lookup_dois(d, input$s_email), error = function(e) { showNotification(conditionMessage(e), type = "error"); data.table() }))
+    old <- sres(); .finish(c(if (nrow(old)) list(old[, !c("diet_terms", "region_terms", "predator_terms", "score", "trust", "in_library", "item"), with = FALSE]), list(r)))
+    showNotification(sprintf("%d of %d DOIs found in OpenAlex.", nrow(r), length(d)))
+  })
+  sview <- reactive({ stick(); x <- copy(sres()); if (!nrow(x)) return(x)
+    sc <- .scr(); x[, decision := sc$decision[match(item, sc$item)]]; x[is.na(decision), decision := "new"]
+    if (input$s_show != "all") x <- x[decision == input$s_show]; x })
+  output$s_info <- renderUI({ x <- sres(); if (!nrow(x)) return(.help("No results yet."))
+    .help(sprintf("%d works (retracted ones left out): %d peer-reviewed journal, %d open access, %d already in the library or the database. Sorted by score: diet words x2 (up to 3), region words (up to 2), predator names x2 (up to 2), abstract available 0.5.",
+                  nrow(x), sum(x$trust == "peer-reviewed journal"), sum(x$open_access %in% TRUE), sum(x$in_library))) })
+  output$s_tbl <- DT::renderDT({ x <- sview(); if (!nrow(x)) return(NULL)
+    v <- x[, .(decision, score, year, title = sprintf('<a href="%s" target="_blank">%s</a>', ifelse(is.na(landing_url), paste0("https://doi.org/", doi), landing_url), htmltools::htmlEscape(title)),
+               authors, journal, trust, doaj = ifelse(in_doaj, "yes", ""), cited_by, open_pdf = ifelse(is.na(pdf_url), "", "yes"), in_library = ifelse(in_library, "yes", ""), found_in)]
+    DT::datatable(v, escape = setdiff(seq_along(v), 4), rownames = FALSE, selection = "multiple", options = list(pageLength = 15, scrollX = TRUE, dom = "ftip")) })
+  output$s_abs <- renderUI({ i <- input$s_tbl_rows_selected; x <- sview(); if (!length(i) || !nrow(x)) return(NULL); w <- x[i[length(i)]]
+    tags$div(class = "mt-2", tags$b(w$title), tags$div(class = "small text-muted", paste(w$authors, w$year, w$journal, if (!is.na(w$doi)) paste0("doi:", w$doi) else "", sep = " | ")),
+             tags$div(class = "dm-ev mt-1", if (is.na(w$abstract)) "No abstract in the index." else w$abstract)) })
+  .decide <- function(dec) { i <- input$s_tbl_rows_selected; x <- sview(); if (!length(i)) return(showNotification("Select rows first."))
+    sc <- .scr(); k <- x$item[i]; sc <- rbind(sc[!item %in% k], data.table(item = k, decision = dec, date = format(Sys.Date())))
+    fwrite(sc, .scr_file, sep = ";"); stick(stick() + 1) }
+  observeEvent(input$s_inc, .decide("include")); observeEvent(input$s_exc, .decide("exclude"))
+  observeEvent(input$s_add, { i <- input$s_tbl_rows_selected; x <- sview(); if (!length(i)) return(showNotification("Select rows first."))
+    w <- x[i]; okn <- 0; msg <- character(0)
+    withProgress(message = "Downloading open-access PDFs", value = 0, for (k in seq_len(nrow(w))) {
+      incProgress(1 / nrow(w)); r <- w[k]
+      if (is.na(r$pdf_url)) { msg <- c(msg, paste0(substr(r$title, 1, 50), ": no open-access PDF - open the link, download it and add it in 2 Sources")); next }
+      ref <- trimws(sprintf("%s (%s) %s. %s.%s", if (is.na(r$authors)) "" else r$authors, r$year, r$title, if (is.na(r$journal)) "" else r$journal,
+                               if (!is.na(r$doi)) paste0(" https://doi.org/", r$doi) else ""))
+      res <- tryCatch(dm_download_pdf(r$pdf_url, LIB_DIR, list(file = paste0(substr(gsub("[^A-Za-z0-9]+", "_", r$title), 1, 40), ".pdf"), title = r$title,
+                                     reference = ref, year = r$year, url = if (!is.na(r$doi)) paste0("https://doi.org/", r$doi) else r$landing_url, doi = r$doi, person = input$person)),
+                      error = function(e) { msg <<- c(msg, paste0(substr(r$title, 1, 50), ": ", conditionMessage(e))); NULL })
+      if (!is.null(res)) okn <- okn + 1 })
+    sc <- .scr(); sc <- rbind(sc[!item %in% w$item], data.table(item = w$item, decision = "include", date = format(Sys.Date()))); fwrite(sc, .scr_file, sep = ";")
+    rv$tick <- rv$tick + 1; stick(stick() + 1)
+    showModal(modalDialog(title = sprintf("%d PDF(s) added to the library", okn), if (length(msg)) tags$ul(lapply(msg, tags$li)), easyClose = TRUE)) })
+  output$s_dl <- downloadHandler(function() paste0("DietMiner_search_", format(Sys.Date(), "%Y%m%d"), ".csv"),
+    function(file) { x <- copy(sview()); fwrite(x, file, sep = ";", dec = ",") })
   ## --- template ---
   observe({
     p <- input$tpl_path; if (!nzchar(p) || !file.exists(p)) return()
@@ -173,7 +295,7 @@ server <- function(input, output, session) {
   }
   observeEvent(input$open_src, { i <- input$lib_tbl_rows_selected; if (!length(i)) return(showNotification("Select a source first.")); .open(lib()$id[i]) })
   output$cur_src <- renderText(if (is.null(rv$src)) "No source open." else paste("Open:", rv$state$meta$file))
-  .meta <- function() list(file = rv$state$meta$file, person = input$person, reference = input$m_reference, year = input$m_year, url = input$m_url,
+  .meta <- function() list(file = rv$state$meta$file, doi = rv$state$meta$doi, title = rv$state$meta$title, person = input$person, reference = input$m_reference, year = input$m_year, url = input$m_url,
                            region_0 = input$m_r0, region_1 = input$m_r1, region_2 = input$m_r2, curator = input$curator)
   .store <- function() { s <- rv$state; s$meta <- modifyList(s$meta %||% list(), .meta()); rv$state <- s; dm_save(rv$dir, s); rv$tick <- rv$tick + 1 }
   observeEvent(input$save_meta, { req(rv$state); .store(); showNotification("Saved.") })
@@ -185,7 +307,7 @@ server <- function(input, output, session) {
     updateSelectInput(session, "ol_model", choices = m) })
   .key <- function() if (nzchar(input$cl_key)) input$cl_key else Sys.getenv("ANTHROPIC_API_KEY")
   observeEvent(input$go, {
-    if (is.null(rv$state)) return(showNotification("Open a source first (1 Sources).", type = "warning"))
+    if (is.null(rv$state)) return(showNotification("Open a source first (2 Sources).", type = "warning"))
     if (input$engine == "ollama" && !nzchar(input$ol_model %||% "")) return(showNotification("Choose an Ollama model (List models).", type = "warning"))
     pdf <- .pdf(); pg <- dm_parse_pages(input$pages, dm_pages(pdf))
     withProgress(message = "Reading the source", value = 0, {

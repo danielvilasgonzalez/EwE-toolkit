@@ -164,18 +164,32 @@ They share the common grids (`grids/`, made by `scripts/05g_common_grids.R`): on
 Diet data (stomach contents, stable isotopes, metabarcoding) from PDFs into
 the group's trophic database. Functions: `apps/DietMiner/lib_dietminer.R`.
 
-- **1 Sources**: the metaweb template (`data_entry_metaweb.xlsx`, an empty copy
+- **1 Find**: new sources from trustworthy bibliographic indexes: **OpenAlex**
+  and **Crossref** (free, no key), **Semantic Scholar**, and **Scopus** (API
+  key from dev.elsevier.com, and your institution's network or token; key
+  from `SCOPUS_API_KEY` or typed, never saved). Predator names (any
+  language) AND diet words AND region words, with years. **Google Scholar**
+  has no API and does not allow automated searching: the app opens the same
+  search there, and imports DOIs or the CSV exported from Google Scholar
+  (Publish or Perish), Scopus or Web of Science. Retracted works are left
+  out; each work shows whether it is a peer-reviewed journal paper, in DOAJ,
+  how often it is cited, which indexes found it, whether it is already in the
+  library or the database's Reference_list, and a score from its title and
+  abstract. Screen (include / exclude, kept between sessions) and add the
+  open-access PDFs to the library in one click; the others open at the
+  publisher to download and add by hand.
+- **2 Sources**: the metaweb template (`data_entry_metaweb.xlsx`, an empty copy
   is enough: it gives the DATA_ENTRY columns, taxonomic codes, non-taxonomic
   groups and regions); add PDFs to the library (`out_dir/dietminer/`, one
   folder per source, kept between sessions); the reference and regions.
-- **2 Extract**: the **Claude API** (best on tables, scans and old languages;
+- **3 Extract**: the **Claude API** (best on tables, scans and old languages;
   the pages are sent to Anthropic; key from `ANTHROPIC_API_KEY` or typed in
   the app, never saved) or a **local model with Ollama** (ollama.com; nothing
   leaves the computer; scanned pages need a vision model such as
   `qwen2.5vl`). Pages are read in chunks; every answer is kept as JSON.
   The model copies names as printed, gives English and scientific names,
   the values as printed, the page, the table and the row verbatim.
-- **3 Validate**: names become the template's codes (scientific name, old
+- **4 Validate**: names become the template's codes (scientific name, old
   name, genus, non-taxonomic group; new names get a proposed code to check
   in WoRMS). Checks: ranges, each diet's %W, %N, %IRI summing to ~100
   (subtotal rows left out), stomach numbers, years, places, the template's
@@ -183,7 +197,7 @@ the group's trophic database. Functions: `apps/DietMiner/lib_dietminer.R`.
   value is printed on its page. The page is shown beside the selected
   record; accept, reject or edit; a **second reading** has the model check
   every record against its page.
-- **4 Export**: accepted records as DATA_ENTRY rows (the template's columns,
+- **5 Export**: accepted records as DATA_ENTRY rows (the template's columns,
   in order), new taxonomic codes, the reference row and the log (`.xlsx`,
   or `.csv` with `;` and decimal `,`); one source or all.
 
