@@ -66,6 +66,46 @@ model_cells <- reactive({
   x <- tryCatch(as.data.frame(fread(f)), error = function(e) NULL)
   if (is.null(x) || !all(c("AreaID", "Depth_min_m", "Depth_max_m", "area_km2") %in% names(x))) NULL else x
 })
+## --- Other apps of the suite: started in the background, opened in a new tab ---
+## Each app (apps/<name>) runs in its own R process (callr) on a free local
+## port, started once per R session and reused; it stops when this R
+## session ends. A link is also shown, for browsers that block the new tab.
+.suite_apps <- c(suite_diet = "DietMiner", suite_runner = "EcospaceRunner")
+.suite_run <- new.env()
+.suite_up <- function(port) isTRUE(suppressWarnings(tryCatch({ con <- url(sprintf("http://127.0.0.1:%d", port)); open(con); close(con); TRUE },
+                                                             error = function(e) FALSE)))
+.suite_open <- function(app) {
+  dir <- file.path(.git_dir, "apps", app)
+  if (!dir.exists(dir)) return(showNotification(paste0(app, " is not in this copy of the repository (apps/", app, "): pull the latest code."), type = "error"))
+  if (!requireNamespace("callr", quietly = TRUE)) return(showNotification("Install the R package callr to start the other apps from here (install.packages('callr')), or run shiny::runApp('apps/" %+% app %+% "').", type = "error", duration = 15))
+  r <- .suite_run[[app]]
+  if (is.null(r) || !r$proc$is_alive()) {
+    port <- httpuv::randomPort()
+    log <- file.path(tempdir(), paste0(app, "_log.txt"))
+    proc <- callr::r_bg(function(dir, port) shiny::runApp(dir, port = port, host = "127.0.0.1", launch.browser = FALSE),
+                        args = list(dir = dir, port = port), stdout = log, stderr = "2>&1", supervise = TRUE)
+    r <- list(proc = proc, port = port, log = log); assign(app, r, envir = .suite_run)
+    ok <- FALSE
+    withProgress(message = paste("Starting", app), value = 0.2, {
+      for (i in 1:60) { Sys.sleep(0.5); incProgress(0.012); if (.suite_up(port)) { ok <- TRUE; break }; if (!proc$is_alive()) break }
+    })
+    if (!ok) {
+      msg <- tryCatch(paste(utils::tail(readLines(log, warn = FALSE), 6), collapse = "\n"), error = function(e) "")
+      return(showNotification(tags$div(paste(app, "did not start."), tags$pre(style = "white-space:pre-wrap;font-size:11px", msg)), type = "error", duration = 20))
+    }
+  }
+  u <- sprintf("http://127.0.0.1:%d", r$port)
+  session$sendCustomMessage("wm_open_url", u)
+  suite_tick(suite_tick() + 1)
+}
+`%+%` <- function(a, b) paste0(a, b)
+suite_tick <- reactiveVal(0)
+for (.id in names(.suite_apps)) local({ id <- .id; observeEvent(input[[id]], .suite_open(.suite_apps[[id]]), ignoreInit = TRUE) })
+output$suite_links <- renderUI({ suite_tick()
+  l <- lapply(unname(.suite_apps), function(a) { r <- .suite_run[[a]]; if (is.null(r) || !r$proc$is_alive()) return(NULL)
+    tags$a(href = sprintf("http://127.0.0.1:%d", r$port), target = "_blank", class = "small ms-1", paste0(a, " running \u2197")) })
+  tagList(Filter(Negate(is.null), l)) })
+
 ## --- Functional groups: the species -> FG csv the run uses -------------------
 .pcloud_dir <- .paths$pcloud_dir
 .fg_default <- if (!is.na(.pcloud_dir)) file.path(.pcloud_dir, "data", "FG_WMed_2026.csv") else NA_character_

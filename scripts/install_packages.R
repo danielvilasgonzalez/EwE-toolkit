@@ -50,7 +50,7 @@ wmed_check_packages <- function(quiet = FALSE) {
     ## P/B, Q/B
     "TropFishR",
     ## apps of the suite (DietMiner, EcospaceRunner)
-    "httr2", "qpdf", "writexl", "base64enc", "DT", "bslib",
+    "httr2", "qpdf", "writexl", "base64enc", "DT", "bslib", "callr", "httpuv",
     ## the interactive page and helpers
     "shiny", "knitr", "rmarkdown", "htmltools", "rstudioapi", "getPass", "remotes")
   miss <- setdiff(cran, have)

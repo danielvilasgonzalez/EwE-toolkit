@@ -179,6 +179,18 @@ tagList(
     });
   ")),
 
+  ## Other apps of the EwE tool suite ----------------------------------------
+  tags$div(class = "wm-suite", style = "display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.2rem 0 1rem;padding:.6rem .9rem;border:1px solid #d0d7de;border-radius:.6rem;background:#f7f9fa",
+    tags$strong("Other tools of the suite:"),
+    actionButton("suite_diet", "DietMiner", icon = icon("book-open"), class = "btn-sm btn-outline-success",
+                 title = "Find papers with diet data and read them into the metaweb DATA_ENTRY format"),
+    actionButton("suite_runner", "EcospaceRunner", icon = icon("play"), class = "btn-sm btn-outline-primary",
+                 title = "Run EwE models (Ecopath, Ecosim, Ecospace) in Docker, scenario batches and comparisons"),
+    uiOutput("suite_links", inline = TRUE),
+    tags$small(class = "text-muted", "each opens in a new tab, started from this R session (first start: a few seconds)"),
+    tags$script(HTML("(function () { function reg() { Shiny.addCustomMessageHandler('wm_open_url', function (u) { window.open(u, '_blank'); }); }
+      if (window.Shiny && Shiny.addCustomMessageHandler) reg(); else $(document).on('shiny:connected', reg); })();"))),
+
   ## 0. Folders on this computer -------------------------------------------
   .card("0", "Folders on this computer", "\U0001F4C1", uiOutput("folders"),
     tags$div(class = "mt-2",
