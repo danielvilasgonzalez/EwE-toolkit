@@ -342,7 +342,9 @@ output$esp_view_plot_ui <- renderUI({
 ## base map: raster cells + coastline, the map's own extent and projection
 .esp_gg <- function(d, dep, fill, facet = NULL, ncol = NULL, base = 12, strip_left = FALSE) {
   cr <- terra::crs(dep); e <- as.vector(terra::ext(dep)); land <- .esp_land(cr)
-  p <- ggplot2::ggplot(d) + ggplot2::geom_raster(ggplot2::aes(x, y, fill = value)) + fill
+  ## geom_tile, not geom_raster: geom_raster does not work with coord_sf and
+  ## fell back to tiles anyway, with a message on every redraw
+  p <- ggplot2::ggplot(d) + ggplot2::geom_tile(ggplot2::aes(x, y, fill = value)) + fill
   if (!is.null(land)) p <- p + ggplot2::geom_sf(data = land, fill = "grey88", colour = "grey55", linewidth = 0.2, inherit.aes = FALSE)
   p <- p + ggplot2::coord_sf(crs = sf::st_crs(cr), default_crs = sf::st_crs(cr), xlim = e[1:2], ylim = e[3:4], expand = FALSE) + .esp_theme(base)
   if (!is.null(facet)) p <- p + ggplot2::facet_wrap(facet, ncol = ncol, strip.position = if (strip_left) "left" else "top")
@@ -360,7 +362,7 @@ output$esp_view_plot_ui <- renderUI({
   q <- .esp_q(lapply(file.path(base, iv$file[k]), .esp_raster)); assign(key, q, envir = .esp_qlim_memo); q
 }
 .esp_vlab <- function(v) if (v %in% names(.esp_lab)) sub(" - .*$", "", .esp_lab[[v]]) else v
-.pr <- function(p) suppressWarnings(print(p))   # geom_raster: tiny float spacing differences of the grid
+.pr <- function(p) suppressMessages(suppressWarnings(print(p)))   # tiny float spacing differences of the grid
 .esp_when <- function(y, mo) if (is.na(mo)) as.character(y) else paste(month.abb[mo], y)
 
 ## map mean through time: historical and every scenario of this base map

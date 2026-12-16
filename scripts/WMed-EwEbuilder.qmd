@@ -79,6 +79,32 @@ if (interactive() && !isTRUE(getOption("knitr.in.progress")) && !isTRUE(getOptio
 
 ```{=html}
 <style>
+/* Page header: the logo bar (include-before-body) sits in the text
+   column, so the iMARES logo does not run under the table of contents;
+   it wraps on narrow screens. The table of contents starts below the
+   floating menu (Settings / Results / Methods), which is fixed at the
+   top right. */
+.wm-toplogos { max-width: 100% !important; margin: 0 0 .6rem 0 !important; padding: .2rem 0 .4rem !important;
+               gap: .8rem !important; flex-wrap: wrap; row-gap: .6rem; }
+.wm-toplogos > img { height: 78px !important; max-width: 100%; }
+.wm-toplogos > a > img[alt^="iMARES"] { height: 62px !important; }
+.wm-toplogos > a[href*="github"] { padding: .35rem .75rem !important; font-size: .9rem; }
+.wm-toplogos > a[href*="github"] svg { width: 18px; height: 18px; }
+@media (min-width: 992px) {
+  #quarto-margin-sidebar { padding-top: 3.6rem; }
+}
+</style>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var bar = document.querySelector('.wm-toplogos');
+  var main = document.getElementById('quarto-document-content');
+  if (bar && main && bar.parentNode !== main) main.insertBefore(bar, main.firstChild);
+});
+</script>
+```
+
+```{=html}
+<style>
 /* Tables (e.g. the Input files / sheet-order tables) default to a
    fixed layout that's often too wide for anything narrower than a
    full desktop window, forcing an ugly horizontal scrollbar on the

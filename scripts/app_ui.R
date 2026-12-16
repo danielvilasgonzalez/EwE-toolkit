@@ -64,7 +64,10 @@ tagList(
     .wm-esp-slider .irs-min, .wm-esp-slider .irs-max { display: none !important; }   /* the tick labels show the range */
     .wm-esp-slider .irs-grid-text { color: #495057; font-size: .75rem; }
     .wm-esp-when { font-weight: 600; font-size: 1.05rem; color: #0b4f6c; margin: -.4rem 0 .5rem 0; }
-    #wm-map { height: 430px; border-radius: 10px; border: 1px solid #dfe6ec; }
+    #wm-map { height: 460px; border-radius: 10px; border: 1px solid #dfe6ec; position: relative; overflow: hidden; }
+    .wm-gl-gsa { color: #0b2a3d; font: 700 12px/1 system-ui, sans-serif; text-shadow: 0 0 3px #fff, 0 0 6px #fff; pointer-events: none; }
+    .wm-gl-legend { position: absolute; right: 8px; top: 8px; z-index: 2; }
+    .wm-gl-tip .maplibregl-popup-content { padding: 4px 8px; font-size: .8rem; }
     #wm-map .leaflet-tooltip { font-weight: 600; }
     .wm-legend { background: rgba(255,255,255,.92); padding: .4rem .6rem; border-radius: 8px; font-size: .75rem;
                  line-height: 1.5; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
@@ -689,12 +692,228 @@ tagList(
     boxes.each(function () { $(this).prop('checked', list.indexOf(+this.value) !== -1); });
     boxes.first().trigger('change');
   }
-  var tries = 0;
+  // --- 3D map (MapLibre GL): EMODnet bathymetry draped over seafloor and
+  // land relief (AWS open terrain tiles, terrarium encoding, bathymetry
+  // included), tilted and fitted to the GSAs. Same behaviour as the flat
+  // Leaflet map below, which is used when MapLibre or WebGL is not available.
+  function loadGL(cb) {
+    var done = false; function fin(ok) { if (!done) { done = true; cb(ok); } }
+    var css = document.createElement('link'); css.rel = 'stylesheet';
+    css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'; document.head.appendChild(css);
+    var s = document.createElement('script'); s.src = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js';
+    s.onload = function () { fin(!!window.maplibregl); }; s.onerror = function () { fin(false); };
+    document.head.appendChild(s);
+    setTimeout(function () { fin(!!window.maplibregl); }, 8000);
+  }
+  function initGL() {
+    var data = null;
+    try { data = JSON.parse(document.getElementById('wm-gsa-geojson').textContent); } catch (e) {}
+    if (!data || !window.maplibregl) return false;
+    try { var cv = document.createElement('canvas'); if (!(cv.getContext('webgl2') || cv.getContext('webgl'))) return false; } catch (e) { return false; }
+    // bounds of the GSAs
+    var bx = [180, 90, -180, -90];
+    data.features.forEach(function (f) {
+      (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates]).forEach(function (p) {
+        p[0].forEach(function (q) { bx[0] = Math.min(bx[0], q[0]); bx[1] = Math.min(bx[1], q[1]); bx[2] = Math.max(bx[2], q[0]); bx[3] = Math.max(bx[3], q[1]); });
+      });
+    });
+    var BOUNDS = [[bx[0], bx[1]], [bx[2], bx[3]]];
+    // a sample of the GSA outline points, to fit the tilted view on the GSAs themselves
+    var OUTLINE = [];
+    data.features.forEach(function (f) {
+      (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates]).forEach(function (p) {
+        var r = p[0], step = Math.max(1, Math.floor(r.length / 60));
+        for (var i = 0; i < r.length; i += step) OUTLINE.push(r[i]);
+      });
+    });
+    var PITCH = 12, EXAG = 10, is3d = true;
+    var ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}';
+    var map;
+    try {
+      map = new maplibregl.Map({
+        container: 'wm-map',
+        style: {
+          version: 8,
+          sources: {
+            bathy: { type: 'raster', tileSize: 256, maxzoom: 12,
+                     tiles: ['https://tiles.emodnet-bathymetry.eu/2020/baselayer/web_mercator/{z}/{x}/{y}.png'],
+                     attribution: 'Bathymetry &copy; <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank">EMODnet</a>' },
+            dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 11,
+                   tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+                   attribution: 'Relief: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">AWS Terrain Tiles</a>' },
+            gsa: { type: 'geojson', data: data },
+            custom: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
+          },
+          layers: [
+            { id: 'bg', type: 'background', paint: { 'background-color': '#cfe3ef' } },
+            { id: 'bathy', type: 'raster', source: 'bathy' },
+            { id: 'shade', type: 'hillshade', source: 'dem',
+              paint: { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#0b2a3d', 'hillshade-highlight-color': '#ffffff' } },
+            { id: 'gsa-fill', type: 'fill', source: 'gsa', paint: { 'fill-color': '#d5dde3', 'fill-opacity': 0.15 } },
+            { id: 'gsa-line', type: 'line', source: 'gsa', paint: { 'line-color': '#8a99a6', 'line-width': 1 } },
+            { id: 'gsa-hover', type: 'line', source: 'gsa', filter: ['==', ['get', 'gsa_num'], -1], paint: { 'line-color': '#0b4f6c', 'line-width': 3 } },
+            { id: 'custom-fill', type: 'fill', source: 'custom', paint: { 'fill-color': '#d9480f', 'fill-opacity': 0.18 } },
+            { id: 'custom-line', type: 'line', source: 'custom', paint: { 'line-color': '#d9480f', 'line-width': 2 } }
+          ]
+        },
+        bounds: BOUNDS, fitBoundsOptions: { padding: 12 }, maxPitch: 70,
+        scrollZoom: false, attributionControl: { compact: true }
+      });
+    } catch (e) { return false; }
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-left');
+    // 2D / 3D switch
+    var ctl = { onAdd: function () {
+      var d = document.createElement('div'); d.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+      var b = document.createElement('button'); b.type = 'button'; b.title = 'Flat map / 3D relief';
+      b.style.cssText = 'width:auto;padding:0 8px;font:600 12px system-ui,sans-serif'; b.textContent = '2D';
+      b.onclick = function () { is3d = !is3d; b.textContent = is3d ? '2D' : '3D'; view(true); };
+      d.appendChild(b); return d; }, onRemove: function () {} };
+    map.addControl(ctl, 'top-left');
+    // EMODnet tiles not reachable: Esri ocean basemap instead
+    var bErr = 0;
+    map.on('error', function (e) {
+      if (e && e.sourceId === 'bathy' && ++bErr === 3 && map.getSource('bathy').setTiles) map.getSource('bathy').setTiles([ESRI]);
+    });
+    // Fit the GSAs in the tilted view: a flat fit leaves the near (south)
+    // edge too narrow, so the camera is re-centred on the projected GSA
+    // outline and zoomed out until all of it is on screen
+    function view(animate) {
+      if (is3d) map.setTerrain({ source: 'dem', exaggeration: EXAG }); else map.setTerrain(null);
+      var start = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
+      var cam = map.cameraForBounds(BOUNDS, { padding: 10 });
+      if (!cam) return;
+      var c = map.getCanvas(), w = c.clientWidth, h = c.clientHeight, pad = 10;
+      var corners = OUTLINE;
+      var t = { center: cam.center, zoom: cam.zoom + 0.4, pitch: is3d ? PITCH : 0, bearing: 0 };
+      for (var i = 0; i < 40; i++) {
+        map.jumpTo(t);
+        var px = corners.map(function (q) { return map.project(q); });
+        var x0 = Math.min.apply(null, px.map(function (q) { return q.x; })), x1 = Math.max.apply(null, px.map(function (q) { return q.x; }));
+        var y0 = Math.min.apply(null, px.map(function (q) { return q.y; })), y1 = Math.max.apply(null, px.map(function (q) { return q.y; }));
+        var ctr = map.unproject([(x0 + x1) / 2, (y0 + y1) / 2]);
+        t.center = [ctr.lng, ctr.lat];
+        if (x0 >= pad && x1 <= w - pad && y0 >= pad && y1 <= h - pad && i > 0) break;
+        t.zoom -= 0.08;
+      }
+      map.jumpTo(t);
+      if (animate) { map.jumpTo(start); map.easeTo(Object.assign({ duration: 1200 }, t)); }
+    }
+    function isCustom() { return $('input[name="area_mode"]:checked').val() === 'custom'; }
+    function paint() {
+      if (!map.getLayer('gsa-fill')) return;
+      var sel = ['in', ['get', 'gsa_num'], ['literal', checked()]];
+      var uns = ['in', ['get', 'gsa_num'], ['literal', UNSURVEYED]];
+      if (isCustom()) {
+        map.setPaintProperty('gsa-fill', 'fill-color', '#d5dde3'); map.setPaintProperty('gsa-fill', 'fill-opacity', 0.05);
+        map.setPaintProperty('gsa-line', 'line-color', '#b8c4cc'); map.setPaintProperty('gsa-line', 'line-width', 1);
+      } else {
+        map.setPaintProperty('gsa-fill', 'fill-color', ['case', sel, ['case', uns, '#f0a202', '#1b7f9e'], '#d5dde3']);
+        map.setPaintProperty('gsa-fill', 'fill-opacity', ['case', sel, 0.5, 0.15]);
+        map.setPaintProperty('gsa-line', 'line-color', ['case', sel, '#0b4f6c', '#8a99a6']);
+        map.setPaintProperty('gsa-line', 'line-width', ['case', sel, 1.5, 1]);
+      }
+    }
+    var shapeData = null;
+    function drawBox() {
+      paint();
+      var src = map.getSource('custom'); if (!src) return;
+      var empty = { type: 'FeatureCollection', features: [] };
+      if (!isCustom()) { src.setData(empty); return; }
+      if ($('input[name="custom_type"]:checked').val() === 'shapefile') {
+        src.setData(shapeData || empty);
+        if (shapeData) {
+          var b = [180, 90, -180, -90];
+          JSON.stringify(shapeData.features ? shapeData : { features: [shapeData] }).replace(/\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\]/g, function (m, x, y) {
+            x = +x; y = +y; b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); return m; });
+          if (b[0] < b[2]) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 30, maxZoom: 9, pitch: map.getPitch() });
+        }
+        return;
+      }
+      var v = ['bbox_xmin', 'bbox_xmax', 'bbox_ymin', 'bbox_ymax'].map(function (id) { return parseFloat($('#' + id).val()); });
+      if (v.every(function (x) { return !isNaN(x); }) && v[1] > v[0] && v[3] > v[2])
+        src.setData({ type: 'Feature', properties: {}, geometry: { type: 'Polygon',
+          coordinates: [[[v[0], v[2]], [v[1], v[2]], [v[1], v[3]], [v[0], v[3]], [v[0], v[2]]]] } });
+      else src.setData(empty);
+    }
+    map.on('load', function () {
+      view(false);
+      // GSA numbers, at the centre of each GSA's largest polygon
+      var seen = {};
+      data.features.forEach(function (f) {
+        var n = f.properties.gsa_num; if (n == null || seen[n]) return;
+        var best = null, bestA = -1;
+        (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates]).forEach(function (p) {
+          var r = p[0], sx = 0, sy = 0, a = [180, 90, -180, -90];
+          r.forEach(function (q) { sx += q[0]; sy += q[1]; a[0] = Math.min(a[0], q[0]); a[1] = Math.min(a[1], q[1]); a[2] = Math.max(a[2], q[0]); a[3] = Math.max(a[3], q[1]); });
+          var ar = (a[2] - a[0]) * (a[3] - a[1]); if (ar > bestA) { bestA = ar; best = [sx / r.length, sy / r.length]; }
+        });
+        seen[n] = true;
+        var lab = document.createElement('div'); lab.className = 'wm-gl-gsa'; lab.textContent = n;
+        new maplibregl.Marker({ element: lab }).setLngLat(best).addTo(map);
+      });
+      paint(); drawBox();
+    });
+    var pop = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8, className: 'wm-gl-tip' });
+    map.on('mousemove', 'gsa-fill', function (e) {
+      var f = e.features && e.features[0]; if (!f) return;
+      var g = f.properties.gsa_num; map.getCanvas().style.cursor = isCustom() ? '' : 'pointer';
+      if (!isCustom()) map.setFilter('gsa-hover', ['==', ['get', 'gsa_num'], g]);
+      pop.setLngLat(e.lngLat).setHTML('<b>GSA ' + g + ' - ' + f.properties.SMU_NAME + (UNSURVEYED.indexOf(g) !== -1 ? ' (no MEDITS)' : '') + '</b>').addTo(map);
+    });
+    map.on('mouseleave', 'gsa-fill', function () { map.getCanvas().style.cursor = ''; map.setFilter('gsa-hover', ['==', ['get', 'gsa_num'], -1]); pop.remove(); });
+    map.on('click', 'gsa-fill', function (e) {
+      if ($('input[name="area_mode"]:checked').val() !== 'westmed') return;
+      var f = e.features && e.features[0]; if (!f) return;
+      var g = f.properties.gsa_num, s = checked(), i = s.indexOf(g);
+      if (i === -1) s.push(g); else s.splice(i, 1);
+      setGsas(s);
+    });
+    // legend
+    var lg = document.createElement('div'); lg.className = 'wm-legend wm-gl-legend';
+    lg.innerHTML = '<i style="background:#1b7f9e"></i>In the model, MEDITS survey<br>' +
+                   '<i style="background:#f0a202"></i>In the model, no survey (GSA 3, 4, 12)<br>' +
+                   '<i style="background:#d5dde3"></i>Not in the model';
+    document.getElementById('wm-map').appendChild(lg);
+    $(document).on('change', 'input[name="gsas"]', paint);
+    $(document).on('change', 'input[name="area_mode"], input[name="custom_type"]', drawBox);
+    if (window.Shiny && Shiny.addCustomMessageHandler)
+      Shiny.addCustomMessageHandler('wm-custom-shape', function (m) { shapeData = m.geojson ? JSON.parse(m.geojson) : null; drawBox(); });
+    $(document).on('input change', '#bbox_xmin, #bbox_xmax, #bbox_ymin, #bbox_ymax', drawBox);
+    bindCommon();
+    // the card may be laid out after the map: follow the size of the box
+    if (window.ResizeObserver) new ResizeObserver(function () { map.resize(); }).observe(document.getElementById('wm-map'));
+    setTimeout(function () { map.resize(); view(false); }, 400);
+    return true;
+  }
+  // quick GSA buttons and the Copy button (both maps)
+  function bindCommon() {
+    $(document).on('click', '.wm-quick .btn', function () {
+      var s = String($(this).data('gsas'));
+      setGsas(s ? s.split(',').map(Number) : []);
+    });
+    $(document).on('click', '#wm-copy', function () {
+      var btn = this;
+      navigator.clipboard.writeText($('#config_text').text()).then(function () {
+        btn.textContent = 'Copied!'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200);
+      });
+    });
+  }
+  var glTried = false;
   function init() {
+    if (!document.getElementById('wm-map')) return setTimeout(init, 200);
+    if (!glTried) {
+      glTried = true;
+      if (window.maplibregl) { if (initGL()) return; }
+      else return loadGL(function (ok) { if (!(ok && initGL())) initLeaflet(); });
+    }
+    initLeaflet();
+  }
+  var tries = 0;
+  function initLeaflet() {
     if (typeof L === 'undefined' || !document.getElementById('wm-map')) {
       if (++tries === 50 && document.getElementById('wm-map'))   // 10 s without Leaflet: say so instead of a blank box
         document.getElementById('wm-map').innerHTML = '<div style="padding:1rem;color:#8a4b00">The map library (Leaflet) did not load: scripts/leaflet/leaflet.js is missing and the CDN could not be reached. Use the GSA checkboxes instead.</div>';
-      return setTimeout(init, 200);
+      return setTimeout(initLeaflet, 200);
     }
     var map = L.map('wm-map', { scrollWheelZoom: false, zoomSnap: 0.25 });
     // Esri Ocean basemap (no API key); falls back to OpenStreetMap if its tiles fail
@@ -773,16 +992,7 @@ tagList(
     function onShape(m) { shapeData = m.geojson ? JSON.parse(m.geojson) : null; drawBox(); }
     if (window.Shiny && Shiny.addCustomMessageHandler) Shiny.addCustomMessageHandler('wm-custom-shape', onShape);
     $(document).on('input change', '#bbox_xmin, #bbox_xmax, #bbox_ymin, #bbox_ymax', drawBox);
-    $(document).on('click', '.wm-quick .btn', function () {
-      var s = String($(this).data('gsas'));
-      setGsas(s ? s.split(',').map(Number) : []);
-    });
-    $(document).on('click', '#wm-copy', function () {
-      var btn = this;
-      navigator.clipboard.writeText($('#config_text').text()).then(function () {
-        btn.textContent = 'Copied!'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200);
-      });
-    });
+    bindCommon();
     setTimeout(function () { map.invalidateSize(); if (layer) map.fitBounds(layer.getBounds(), { padding: [10, 10] }); }, 400);
   }
   $(init);

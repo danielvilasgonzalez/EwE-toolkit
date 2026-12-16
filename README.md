@@ -146,6 +146,38 @@ On a new computer only `rmarkdown`, `knitr` and `shiny` must be installed before
 
 The floating **Run / Results / Methods** bar jumps around the page; **Hide methods** hides the documentation while you work.
 
+## Ecospace runner (separate app)
+
+`runner/app.R` RUNS an EwE model (Ecopath, Ecosim, Ecospace) and shows the
+results; it does not build inputs. It uses the EwE automation runner
+([Eii.Ecopath.Runner](https://github.com/Official-EwE/Eii.Ecopath.Runner),
+EUPL-1.2) in Docker. Start it from R in the repository folder:
+
+```r
+shiny::runApp("runner")
+```
+
+- Needs Docker Desktop running. On an Apple-silicon Mac turn on Rosetta in
+  Docker Desktop (Settings > General: Apple Virtualization framework and
+  "Use Rosetta for x86_64/amd64 emulation"); without it Ecospace stops.
+- Tabs: **Model** (the model folder with the `.eiixml` model and its files;
+  or the runner's example model, Anchovy Bay), **Scenario** (scenarios,
+  years, fleet effort, closures, driver file; 05b driver maps and 05c
+  response functions of this pipeline), **Run** (runs in the background,
+  with its log), **Results** (time series and maps) and **Compare** (two
+  runs, maps and their difference) and **Batch** (all runs of a batch:
+  time series, % change against a reference run, table).
+- Driver maps: a driver dataset of the model can take the 05b maps
+  (resampled onto the model's map grid when the grids differ) and/or be
+  changed (add or multiply every value, e.g. temperature +1). Results >
+  Inputs used shows what EwE reports it used for each layer and the maps
+  the run read.
+- Batch: give several values (fleet effort, closures, driver changes, 05b
+  and 05c on/off, years); every combination is one run, run a few at a time.
+- Runs are kept in `out_dir/ewe_runs/`. Functions: `scripts/lib_ewe_runner.R`;
+  `scripts/07_ewe_runner_test.R` tests the runner on its example model.
+
+
 ## Pipeline steps
 
 Each step reads files the earlier ones wrote. `run_pipeline_demo.R` runs the steps in `RUN_STEPS` in this order: 1–4 = 01–04, 5 = 05 environment, 6 = 05b Ecospace maps + 05c response functions, 7 = 06 diagnostics (always last). Default `c(1:4, 7)`; 5 and 6 are optional.
