@@ -2203,6 +2203,8 @@ makeActiveBinding(".plot_dir", function() if (!is.na(.out_dir)) file.path(.out_d
                 "P/B vs Q/B"          = "validation/fg_pb_qb_scatter.png",
                 "F by FG"             = "validation/F_by_fg.png",
                 "F by country"        = "validation/12b_F_by_country.png",
+                "F by fleet"          = "validation/12c_F_by_fleet.png",
+                "F: catch vs biomass" = "validation/12d_F_catch_vs_biomass.png",
                 "P/Q by FG"           = "validation/PQ_ratio_by_fg.png",
                 "Diet matrix"         = "diets/diet_matrix_heatmap.png",
                 "PREBAL"              = "validation/15_prebal.png",

@@ -1364,6 +1364,87 @@ validation_plots[["12b_F_by_country"]] <- tryCatch({
     theme_minimal(base_size = 9) + theme(panel.grid = element_blank(), legend.position = "right")
 }, error = function(e) { message("[06_diagnostics.R plot] F by country skipped - ", conditionMessage(e)); NULL })
 
+## (a3) F by fleet and year: which fleet (country x fleet type) takes the
+## fishing mortality of each FG, every year of the catch series.
+##   F_{k,f,y} = (C_{k,f,y} / A_model) / B_{f,y}
+##   C_{k,f,y} = catch (landings + discards, t) of fleet k on FG f in year y
+##               (catches_by_country_fleet_sector_year.csv, 02)
+##   B_{f,y}   = FG biomass in year y, with q (t/km2; fg_biomass_q_by_year.csv,
+##               01); years without a B value take the FG's Ecopath B
+##   A_model   = sum of model_area_by_gsa.csv (km2)
+## The fleets add up: the sum over k of F_{k,f,y} is the F of FG f in year y.
+## Written for every FG (F_by_fleet_fg_year.csv); drawn for the
+## F_FLEET_PLOT_N FGs with the highest mean F, one row per FG and one column
+## per country, stacked by fleet type.
+if (!exists("F_FLEET_PLOT_N")) F_FLEET_PLOT_N <- 12
+validation_plots[["12c_F_by_fleet"]] <- tryCatch({
+  cp <- file.path(out_dir, "fisheries", "catches_by_country_fleet_sector_year.csv")
+  bp <- file.path(out_dir, "biomass", "fg_biomass_q_by_year.csv")
+  ap <- file.path(out_dir, "biomass", "model_area_by_gsa.csv")
+  fp <- file.path(out_dir, "fisheries", "F_by_fg.csv")
+  for (f in c(cp, bp, ap, fp)) if (!file.exists(f)) stop(basename(f), " not found")
+  .num <- function(v) if (is.numeric(v)) v else suppressWarnings(as.numeric(sub(",", ".", v, fixed = TRUE)))   # ";" files with decimal comma
+  A_model <- sum(.num(fread(ap)$area_km2), na.rm = TRUE)
+  fgn <- fread(fp)[, .(FG_num, FG_name, B_ecopath = .num(Biomass_density_avg))]
+  cat_f <- fread(cp, select = c("Country", "FleetType", "FG_num", "Year", "Catch_t"))[, Catch_t := .num(Catch_t)][is.finite(Catch_t) & Catch_t > 0,
+             .(C_t = sum(Catch_t)), by = .(Country, FleetType, FG_num, Year)]
+  b_y <- fread(bp, select = c("FG_num", "Year", "B_with_q"))[, B_with_q := .num(B_with_q)][is.finite(B_with_q) & B_with_q > 0,
+             .(B = mean(B_with_q)), by = .(FG_num, Year)]
+  x <- merge(cat_f, b_y, by = c("FG_num", "Year"), all.x = TRUE)
+  x <- merge(x, fgn, by = "FG_num", all.x = TRUE)
+  x[, B_from := fifelse(is.finite(B), "year", "Ecopath B")][!is.finite(B), B := B_ecopath]
+  x <- x[is.finite(B) & B > 0]
+  if (!nrow(x)) stop("no catch with a biomass")
+  x[, `:=`(Fleet = paste(Country, FleetType, sep = " - "), F = (C_t / A_model) / B)]
+  fwrite(x[order(FG_num, Year, -F), .(FG_num, FG_name, Year, Country, FleetType, Fleet, Catch_t = C_t, B_t_km2 = B, B_from, A_model_km2 = A_model, F)],
+         file.path(csv_out_dir, "F_by_fleet_fg_year.csv"))
+  tot <- x[, .(F = sum(F)), by = .(FG_num, FG_name, Year)][, .(F_mean = mean(F)), by = .(FG_num, FG_name)][order(-F_mean)]
+  top <- head(tot[F_mean > 0], F_FLEET_PLOT_N)
+  lev <- paste0(top$FG_num, " ", top$FG_name)
+  d <- x[FG_num %in% top$FG_num, .(F = sum(F)), by = .(FG = paste0(FG_num, " ", FG_name), Year, Country, FleetType)]
+  ## every fleet type in every year (zeros), so the stacked areas close;
+  ## fleet types a country never uses on that FG are left out
+  d <- d[CJ(FG = unique(d$FG), Year = sort(unique(d$Year)), Country = unique(d$Country), FleetType = unique(d$FleetType)),
+         on = .(FG, Year, Country, FleetType)][is.na(F), F := 0]
+  d <- d[, if (sum(F) > 0) .SD, by = .(FG, Country, FleetType)]
+  d[, FG := factor(FG, levels = lev)]
+  ggplot(d, aes(Year, F, fill = FleetType)) + geom_area(position = "stack", colour = NA) +
+    facet_grid(FG ~ Country, scales = "free_y", labeller = labeller(FG = label_wrap_gen(22))) +
+    labs(title = "Fishing mortality by fleet (country x fleet type) and year",
+         subtitle = paste0("F = (fleet catch / model area) / FG biomass of the year; the fleets add up to the F of the FG. ",
+                           "The ", nrow(top), " FGs with the highest mean F; all FGs in F_by_fleet_fg_year.csv"),
+         x = NULL, y = "F (per year)", fill = "Fleet type") +
+    theme_minimal(base_size = 8) +
+    theme(legend.position = "bottom", strip.text.y = element_text(angle = 0, hjust = 0, size = 6.5),
+          strip.text.x = element_text(size = 8, face = "bold"), axis.text.x = element_text(angle = 45, hjust = 1, size = 6),
+          panel.spacing = unit(0.25, "lines")) +
+    guides(fill = guide_legend(nrow = 3))
+}, error = function(e) { message("[06_diagnostics.R plot] F by fleet skipped - ", conditionMessage(e)); NULL })
+
+## (a4) Catch vs biomass behind F, same FGs as 12c: catch per km2
+## (sum of fleets / A_model) and FG biomass per km2 per year, log scale.
+## F = catch / biomass, so the vertical gap between the lines is F (lines
+## crossing: F = 1). A spike in F shows here as a jump in catch or a dip in
+## biomass. Points: years whose biomass is the Ecopath B (no B that year).
+validation_plots[["12d_F_catch_vs_biomass"]] <- tryCatch({
+  ff <- file.path(csv_out_dir, "F_by_fleet_fg_year.csv"); if (!file.exists(ff)) stop("F_by_fleet_fg_year.csv not written")
+  x <- fread(ff)
+  y <- x[, .(Catch = sum(Catch_t) / A_model_km2[1], Biomass = B_t_km2[1], B_from = B_from[1], F = sum(F)), by = .(FG_num, FG_name, Year)]
+  top <- y[, .(F_mean = mean(F)), by = .(FG_num, FG_name)][order(-F_mean)][F_mean > 0][seq_len(min(.N, F_FLEET_PLOT_N))]
+  y <- y[FG_num %in% top$FG_num]
+  y[, FG := factor(paste0(FG_num, " ", FG_name), levels = paste0(top$FG_num, " ", top$FG_name))]
+  dl <- melt(y, id.vars = c("FG", "Year", "B_from"), measure.vars = c("Catch", "Biomass"), variable.name = "what", value.name = "t_km2")
+  ggplot(dl[t_km2 > 0], aes(Year, t_km2, colour = what)) + geom_line(linewidth = 0.6) +
+    geom_point(data = dl[t_km2 > 0 & what == "Biomass" & B_from == "Ecopath B"], size = 0.8, shape = 1) +
+    scale_y_log10() + facet_wrap(~ FG, scales = "free_y", ncol = 3, labeller = labeller(FG = label_wrap_gen(30))) +
+    scale_colour_manual(values = c(Catch = "#d73027", Biomass = "#1f77b4")) +
+    labs(title = "Catch and biomass behind F, by year",
+         subtitle = paste0("t/km2, log scale; the gap between the lines is F (catch above biomass: F > 1). ",
+                           "Open points: no biomass that year, Ecopath B used"),
+         x = NULL, y = "t/km2 (log scale)", colour = NULL) +
+    theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+}, error = function(e) { message("[06_diagnostics.R plot] Catch vs biomass skipped - ", conditionMessage(e)); NULL })
+
 ## (b) Time series assessment: every Ecosim_ts series (biomass B_, catch L_,
 ## effort...) described by years with data, first/last year, longest gap,
 ## coefficient of variation CV = sd/mean, and the largest year-to-year jump
@@ -2495,7 +2576,7 @@ if (length(validation_plots) == 0) {
   pdf(VALIDATION_PLOTS_PDF, width = 11, height = 8)   # same open-loop-close PDF pattern 02_fisheries.R's own validation_plots list uses
   ## Larger text on each page, except the tall one-row-per-FG pages, which
   ## would not fit an 8-inch page at that size (their PNGs are 14 in tall).
-  .tall <- c("01b_biomass_vs_old_model_by_fg", "01c_biomass_vs_old_model_as_published", "16_pedigree", "15d_all_models_B", "15d_all_models_PB", "15d_all_models_QB")
+  .tall <- c("01b_biomass_vs_old_model_by_fg", "01c_biomass_vs_old_model_as_published", "16_pedigree", "15d_all_models_B", "15d_all_models_PB", "15d_all_models_QB", "12c_F_by_fleet")
   for (nm in names(validation_plots)) print(if (nm %in% .tall) validation_plots[[nm]] else .readable(validation_plots[[nm]]))
   dev.off()
   ## The per-FG biomass-vs-old-model plot has ~one row per FG
@@ -2520,7 +2601,7 @@ if (length(validation_plots) == 0) {
     ## these three already have their own PNG (saved above under a
     ## descriptive name); a second copy here was the same figure twice
     if (nm %in% .own_png) next
-    ht <- if (nm %in% c("01b_biomass_vs_old_model_by_fg", "01c_biomass_vs_old_model_as_published", "16_pedigree", "15d_all_models_B", "15d_all_models_PB", "15d_all_models_QB")) 14 else if (nm == "15_prebal") 5 else 7
+    ht <- if (nm %in% c("01b_biomass_vs_old_model_by_fg", "01c_biomass_vs_old_model_as_published", "16_pedigree", "15d_all_models_B", "15d_all_models_PB", "15d_all_models_QB", "12c_F_by_fleet")) 14 else if (nm == "15_prebal") 5 else 7
     p_save <- validation_plots[[nm]]; readable <- TRUE
     wd <- 10
     if (nm %in% c("15d_all_models_B", "15d_all_models_PB", "15d_all_models_QB")) {   # patchwork point plot + table: own sizes
