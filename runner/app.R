@@ -88,7 +88,22 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         tags$b("Response functions (05c)"),
         .help("A response function of the model can take the AquaMaps envelope of an FG (trapezoid Min, PrefMin, PrefMax, Max) from 05c."),
         uiOutput("resp_ui"))),
-    .card("Run-info that will be sent to the runner", verbatimTextOutput("runinfo_preview"))),
+    .card("Batch: several scenarios from combinations of values",
+      .help("Give several values to compare (fleet effort: numbers separated by commas; closures: tick the options). ",
+            "Every combination is one run; settings left empty keep the single value chosen above. ",
+            "The runs of a batch are compared together in the Batch tab."),
+      bslib::layout_columns(col_widths = c(3, 3, 3, 3),
+        tags$div(tags$b("Fleet effort (x the model)"), uiOutput("b_effort_ui")),
+        tags$div(tags$b("Closures (MPAs)"), uiOutput("b_mpa_ui")),
+        tags$div(tags$b("Driver map changes"), .help("Values of the change chosen above (Add or Multiply by) for each dataset, e.g. 0, 1, 2"), uiOutput("b_drv_ui")),
+        tags$div(tags$b("WMed-EwEbuilder inputs"),
+          checkboxInput("b_drv", "With and without the 05b driver maps chosen above", FALSE),
+          checkboxInput("b_resp", "With and without the 05c response functions chosen above", FALSE),
+          textInput("b_years", "Years to run (several, e.g. 30, 50)", ""),
+          numericInput("b_par", "Runs at the same time", 2, min = 1, max = 6))),
+      uiOutput("b_count"), tableOutput("b_table"),
+      actionButton("run_batch", "Run all combinations", class = "btn-primary")),
+    .card("Run-info that will be sent to the runner (single run)", verbatimTextOutput("runinfo_preview"))),
   bslib::nav_panel("3 Run",
     bslib::layout_columns(col_widths = c(4, 8),
       .card("Run",
@@ -109,7 +124,13 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         uiOutput("map_year_ui")),
       bslib::navset_card_tab(
         bslib::nav_panel("Time series", plotOutput("res_ts", height = "560px")),
-        bslib::nav_panel("Map", plotOutput("res_map", height = "560px"))))),
+        bslib::nav_panel("Map", plotOutput("res_map", height = "560px")),
+        bslib::nav_panel("Inputs used",
+          .help("What EwE reports it used in this run (Ecospace RunInfo), and the driver maps the run read."),
+          tableOutput("inp_layers"), uiOutput("inp_notes"),
+          bslib::layout_columns(col_widths = c(6, 6), selectInput("inp_ds", "Driver dataset of the run", choices = NULL, width = "100%"),
+                                uiOutput("inp_date_ui")),
+          plotOutput("inp_map", height = "460px"))))),
   bslib::nav_panel("5 Compare",
     bslib::layout_columns(col_widths = c(3, 9),
       .card("Runs",
@@ -123,7 +144,19 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         uiOutput("cmp_year_ui")),
       bslib::navset_card_tab(
         bslib::nav_panel("Time series", plotOutput("cmp_ts", height = "520px"), tableOutput("cmp_table")),
-        bslib::nav_panel("Maps", plotOutput("cmp_map", height = "520px")))))
+        bslib::nav_panel("Maps", plotOutput("cmp_map", height = "520px"))))),
+  bslib::nav_panel("6 Batch",
+    bslib::layout_columns(col_widths = c(3, 9),
+      .card("Batch",
+        selectInput("bt_batch", "Batch", choices = NULL),
+        radioButtons("bt_src", "Values", c("Ecosim biomass" = "sim_b", "Ecosim catch" = "sim_c", "Ecospace mean biomass" = "spc_b"), selected = "sim_b"),
+        selectInput("bt_ref", "Reference run", choices = NULL),
+        selectInput("bt_group", "Group (time series)", choices = NULL),
+        downloadButton("bt_dl", "Download the last-year table (csv)", class = "btn-sm btn-outline-secondary")),
+      bslib::navset_card_tab(
+        bslib::nav_panel("Time series", plotOutput("bt_ts", height = "560px")),
+        bslib::nav_panel("Change vs reference", plotOutput("bt_heat", height = "620px")),
+        bslib::nav_panel("Table", tableOutput("bt_table")))))
 )))
 
 server <- function(input, output, session) {
@@ -171,7 +204,9 @@ server <- function(input, output, session) {
   output$effort_ui <- renderUI({ m <- rv$model; if (is.null(m) || !nrow(m$fleets)) return(.help("No fleets."))
     lapply(seq_len(nrow(m$fleets)), function(i) sliderInput(paste0("eff_", i), m$fleets$fleet[i], min = 0, max = 5, value = 1, step = 0.1, width = "100%")) })
   output$mpa_ui <- renderUI({ m <- rv$model; if (is.null(m) || !length(m$mpas)) return(.help("No closures in the model."))
+    ## closure maps: .asc files in the model folder itself or with "mpa" in the name (not the driver maps)
     maps <- list.files(m$dir, "\\.asc$", recursive = TRUE)
+    maps <- maps[!grepl("/", maps) | grepl("mpa|closure|closed", maps, ignore.case = TRUE)]
     lapply(seq_along(m$mpas), function(i) tags$div(class = "mb-2", tags$b(m$mpas[i]),
       radioButtons(paste0("mpa_mode_", i), NULL, c("As in the model" = "model", "Open (no closure)" = "open", "Closure map from a date" = "map"), inline = FALSE),
       conditionalPanel(sprintf("input.mpa_mode_%d == 'map'", i),
@@ -188,11 +223,15 @@ server <- function(input, output, session) {
     dd <- ewer_driver_datasets(file.path(m$dir, f))
     if (nrow(m$connections)) dd <- merge(dd, m$connections[, .(guid, layer, connected_as = variable)], by = "guid", all.x = FALSE) else dd <- dd[0]
     dd[variable %in% c("LayerDriver", "LayerBiomassForcing", "LayerBiomassRelativeForcing")] })
+  .ds_lab <- function(dd, i) paste0(if (is.na(dd$layer[i])) sub("^Layer", "", dd$connected_as[i]) else dd$layer[i], " - ", dd$dataset[i])
   output$drv_map_ui <- renderUI({ dd <- conn_ds(); v <- b_vars()
     if (!nrow(dd)) return(.help("No dataset of the driver file is connected to a layer of the model."))
-    if (!length(v)) return(.help("No 05b maps in the chosen folder."))
-    lapply(seq_len(nrow(dd)), function(i) selectInput(paste0("drv_", i), paste0(if (is.na(dd$layer[i])) sub("^Layer", "", dd$connected_as[i]) else dd$layer[i], " - ", dd$dataset[i]),
-                                                       c("Model's own maps" = "", v), width = "100%")) })
+    lapply(seq_len(nrow(dd)), function(i) tags$div(class = "mb-2 pb-1 border-bottom",
+      tags$div(class = "small fw-semibold", .ds_lab(dd, i)),
+      if (length(v)) selectInput(paste0("drv_", i), NULL, c("Model's own maps" = "", v), width = "100%") else .help("No 05b maps in the chosen folder."),
+      bslib::layout_columns(col_widths = c(6, 6),
+        selectInput(paste0("drvop_", i), "Change the maps", c("No change" = "", "Add" = "+", "Multiply by" = "x")),
+        numericInput(paste0("drvval_", i), "Value", 0, step = 0.1)))) })
   resp_tab <- reactive(ewer_builder_response_table(input$builder_out %||% ""))
   output$resp_ui <- renderUI({ m <- rv$model; rt <- resp_tab()
     if (is.null(m) || !nrow(m$responses)) return(.help("The model has no environmental response functions."))
@@ -209,51 +248,85 @@ server <- function(input, output, session) {
     rt <- resp_tab(); resp <- character(0)
     if (nrow(m$responses) && nrow(rt)) for (i in seq_len(nrow(m$responses))) { t <- input[[paste0("resp_", i)]] %||% ""
       if (nzchar(t)) resp[m$responses$func[i]] <- rt[Title == t, trap][1] }
-    dd <- conn_ds(); drv <- character(0)
-    if (nrow(dd)) for (i in seq_len(nrow(dd))) { v <- input[[paste0("drv_", i)]] %||% ""; if (nzchar(v)) drv[dd$dataset[i]] <- v }
+    dd <- conn_ds(); drv <- character(0); mods <- list()
+    if (nrow(dd)) for (i in seq_len(nrow(dd))) { v <- input[[paste0("drv_", i)]] %||% ""; if (nzchar(v)) drv[dd$dataset[i]] <- v
+      op <- input[[paste0("drvop_", i)]] %||% ""; if (nzchar(op)) mods[[dd$dataset[i]]] <- list(op = op, value = as.numeric(input[[paste0("drvval_", i)]] %||% 0)) }
     list(model_file = m$file, ecosim = input$ecosim %||% m$ecosim[1], timeseries = input$timeseries %||% "", ecospace = input$ecospace %||% "",
          years = input$years, spinup = input$spinup, save_first = input$save_first, ibm = input$ibm,
-         drivers_file = if (length(drv)) "_run/drivers_wmed.xml" else input$drivers_file %||% "",
-         effort = eff, mpa = mpa, responses = resp, builder_drivers = drv)
+         drivers_file = input$drivers_file %||% "", drivers_src = input$drivers_file %||% "",
+         effort = eff, mpa = mpa, responses = resp, builder_drivers = drv, drv_mods = mods)
   })
+  ## the run uses its own driver file when maps are replaced or changed
+  .use_run_drivers <- function(s) length(s$builder_drivers) || length(Filter(function(o) .mod_active(o), s$drv_mods))
+  .mod_active <- function(o) !is.null(o) && o$op %in% c("+", "x") && is.finite(o$value) && !(o$op == "+" && o$value == 0) && !(o$op == "x" && o$value == 1)
+  .final <- function(s) { if (.use_run_drivers(s)) s$drivers_file <- "_run/drivers_wmed.xml"; s }
   output$runinfo_preview <- renderText({ s <- scenario()
-    paste0(jsonlite::toJSON(ewer_runinfo(s), auto_unbox = TRUE, pretty = TRUE),
-           if (length(s$builder_drivers)) paste0("\n\n05b maps: ", paste(names(s$builder_drivers), "<-", s$builder_drivers, collapse = "; ")) else "") })
+    mods <- Filter(.mod_active, s$drv_mods)
+    paste0(jsonlite::toJSON(ewer_runinfo(.final(s)), auto_unbox = TRUE, pretty = TRUE),
+           if (length(s$builder_drivers)) paste0("\n\n05b maps: ", paste(names(s$builder_drivers), "<-", s$builder_drivers, collapse = "; ")) else "",
+           if (length(mods)) paste0("\nChanged maps: ", paste(names(mods), vapply(mods, function(o) paste(o$op, o$value), ""), collapse = "; ")) else "") })
 
   ## --- 3 Run ----------------------------------------------------------------------------
-  observeEvent(input$run, {
-    m <- rv$model; if (is.null(m)) { showNotification("Load a model first (tab 1).", type = "error"); return() }
+  ## runs wait in a queue and start when a place is free (b_par at a time)
+  rv$queue <- list(); rv$active <- character(0)
+  start_run <- function(q) {
+    m <- rv$model; s <- q$s; extra <- NULL; notes <- character(0)
+    if (.use_run_drivers(s)) {
+      extra <- file.path(tempdir(), paste0("ewer_extra_", format(Sys.time(), "%H%M%S"), "_", sample.int(1e6, 1)))
+      g <- if (nrow(m$grids) && nzchar(s$ecospace)) as.list(m$grids[scenario == s$ecospace][1]) else NULL
+      notes <- tryCatch(ewer_builder_drivers(m$dir, s$drivers_src, s$builder_drivers, input$env_scen, extra, grid = g,
+                                             mods = Filter(.mod_active, s$drv_mods)),
+                        error = function(e) { showNotification(conditionMessage(e), type = "error", duration = 20); NULL })
+      if (is.null(notes)) return(NULL)
+    }
+    s <- .final(s)
+    ewer_start(RUNS_DIR, m$dir, ewer_runinfo(s), label = q$label, extra_dir = extra,
+               meta = list(ecospace = s$ecospace, ecosim = s$ecosim, years = s$years, notes = as.list(notes), batch = q$batch %||% "",
+                           factors = q$factors %||% list(), effort = as.list(s$effort), responses = as.list(s$responses),
+                           builder_drivers = as.list(s$builder_drivers), drivers_file = s$drivers_file, drivers_src = s$drivers_src,
+                           drv_mods = Filter(.mod_active, s$drv_mods)))
+  }
+  ready <- function() {
+    if (is.null(rv$model)) { showNotification("Load a model first (tab 1).", type = "error"); return(FALSE) }
     st <- ewer_status(); rv$status <- st
     if (!isTRUE(st$ok)) { st <- withProgress(message = "Downloading the runner image", value = 0.3, ewer_status(pull = TRUE)); rv$status <- st }
-    if (!isTRUE(st$ok)) { showNotification(st$message, type = "error", duration = 15); return() }
-    s <- scenario(); extra <- NULL; notes <- character(0)
-    if (length(s$builder_drivers)) {
-      extra <- file.path(tempdir(), paste0("ewer_extra_", as.integer(Sys.time())))
-      notes <- tryCatch(ewer_builder_drivers(m$dir, input$drivers_file, s$builder_drivers, input$env_scen, extra),
-                        error = function(e) { showNotification(conditionMessage(e), type = "error", duration = 20); NULL })
-      if (is.null(notes)) return()
-    }
-    id <- ewer_start(RUNS_DIR, m$dir, ewer_runinfo(s), label = input$label %||% "", extra_dir = extra,
-                     meta = list(ecospace = s$ecospace, ecosim = s$ecosim, years = s$years, notes = as.list(notes),
-                                 effort = as.list(s$effort), responses = as.list(s$responses), builder_drivers = as.list(s$builder_drivers)))
-    rv$running <- id; rv$runs_tick <- rv$runs_tick + 1
-    showNotification(paste("Run started:", id), type = "message")
+    if (!isTRUE(st$ok)) { showNotification(st$message, type = "error", duration = 15); return(FALSE) }
+    TRUE
+  }
+  observeEvent(input$run, { if (!ready()) return()
+    rv$queue <- c(rv$queue, list(list(s = scenario(), label = input$label %||% "")))
+    showNotification("Run queued", type = "message") })
+  ## the scheduler: follows the active runs, starts queued ones
+  observe({
+    if (!length(rv$active) && !length(rv$queue)) return()
+    invalidateLater(3000)
+    isolate({
+      for (id in rv$active) { mt <- ewer_poll(RUNS_DIR, id)
+        if (!identical(mt$status, "running")) {
+          rv$active <- setdiff(rv$active, id); rv$runs_tick <- rv$runs_tick + 1
+          if (!identical(mt$status, "done") || !nzchar(mt$batch %||% ""))
+            showNotification(paste("Run", mt$status, "-", id, if (!is.null(mt$error)) paste("-", mt$error) else ""),
+                             type = if (mt$status == "done") "message" else "error", duration = 10) } }
+      par <- max(1L, as.integer(input$b_par %||% 1))
+      while (length(rv$queue) && length(rv$active) < par) {
+        q <- rv$queue[[1]]; rv$queue <- rv$queue[-1]
+        id <- start_run(q); if (!is.null(id)) { rv$active <- c(rv$active, id); rv$runs_tick <- rv$runs_tick + 1 }
+      }
+    })
   })
-  observe({ id <- rv$running; req(id); invalidateLater(3000)
-    mt <- isolate(ewer_poll(RUNS_DIR, id))
-    if (!identical(mt$status, "running")) { isolate({ rv$running <- NULL; rv$runs_tick <- rv$runs_tick + 1 })
-      showNotification(paste("Run", mt$status, if (!is.null(mt$error)) paste("-", mt$error) else ""), type = if (mt$status == "done") "message" else "error", duration = 12) } })
-  output$run_state <- renderUI({ rv$runs_tick; id <- rv$running
-    if (!is.null(id)) return(tags$p(class = "ewer-status text-primary", "Running: ", id))
+  output$run_state <- renderUI({ rv$runs_tick
+    if (length(rv$active) || length(rv$queue))
+      return(tags$p(class = "ewer-status text-primary", sprintf("Running: %d; waiting: %d", length(rv$active), length(rv$queue)), tags$br(),
+                    tags$small(paste(rv$active, collapse = ", "))))
     r <- ewer_runs(RUNS_DIR); if (!nrow(r)) return(.help("No runs yet."))
     tags$p(class = paste("ewer-status", if (r$status[1] == "done") "text-success" else "text-danger"), "Last run: ", r$id[1], " - ", r$status[1]) })
-  output$run_log <- renderText({ rv$runs_tick; if (!is.null(rv$running)) invalidateLater(3000)
-    r <- ewer_runs(RUNS_DIR); id <- rv$running %||% (if (nrow(r)) r$id[1] else NULL); if (is.null(id)) return("")
+  output$run_log <- renderText({ rv$runs_tick; if (length(rv$active)) invalidateLater(3000)
+    r <- ewer_runs(RUNS_DIR); id <- if (length(rv$active)) rv$active[length(rv$active)] else if (nrow(r)) r$id[1] else NULL; if (is.null(id)) return("")
     f <- file.path(RUNS_DIR, id, "log.txt"); if (!file.exists(f)) return("(starting)")
     l <- readLines(f, warn = FALSE); l <- l[!grepl("Program\\[0\\] [A-Z_]+:", l)]   # not the container's environment variables
     paste(utils::tail(l, 60), collapse = "\n") })
   runs <- reactive({ rv$runs_tick; ewer_runs(RUNS_DIR) })
-  output$runs_table <- renderTable(runs()[, .(id, label, status, model, ecospace, started, note)])
+  output$runs_table <- renderTable({ r <- runs(); if (!nrow(r)) return(NULL); r[, .(id, label, batch, status, model, ecospace, started, note)] })
   observe({ r <- runs()
     r <- if (nrow(r)) r[status == "done"] else r
     ch <- if (nrow(r)) r$id else character(0)
@@ -261,6 +334,128 @@ server <- function(input, output, session) {
     updateSelectInput(session, "res_run", choices = ch, selected = keep(isolate(input$res_run), ch[1]))
     updateSelectInput(session, "cmp_a", choices = ch, selected = keep(isolate(input$cmp_a), ch[min(2, length(ch))]))
     updateSelectInput(session, "cmp_b", choices = ch, selected = keep(isolate(input$cmp_b), ch[1])) })
+
+
+  ## --- Batch: combinations ----------------------------------------------------------------
+  .vals <- function(txt) { v <- suppressWarnings(as.numeric(trimws(strsplit(txt %||% "", ",")[[1]]))); unique(v[is.finite(v)]) }
+  output$b_effort_ui <- renderUI({ m <- rv$model; if (is.null(m) || !nrow(m$fleets)) return(.help("No fleets."))
+    lapply(seq_len(nrow(m$fleets)), function(i) textInput(paste0("beff_", i), m$fleets$fleet[i], "", placeholder = "e.g. 0.5, 1, 2")) })
+  output$b_mpa_ui <- renderUI({ m <- rv$model; if (is.null(m) || !length(m$mpas)) return(.help("No closures."))
+    lapply(seq_along(m$mpas), function(i) checkboxGroupInput(paste0("bmpa_", i), m$mpas[i],
+      c("As in the model" = "model", "Open" = "open", "Closure map (as set above)" = "map"))) })
+  output$b_drv_ui <- renderUI({ dd <- conn_ds(); if (!nrow(dd)) return(.help("No driver datasets."))
+    lapply(seq_len(nrow(dd)), function(i) textInput(paste0("bdrv_", i), .ds_lab(dd, i), "", placeholder = "e.g. 0, 1, 2")) })
+  ## every combination: one row per run; columns = the settings that vary
+  combos <- reactive({ m <- rv$model; req(m); s <- scenario(); f <- list()
+    for (i in seq_len(nrow(m$fleets))) { v <- .vals(input[[paste0("beff_", i)]]); if (length(v)) f[[paste0("effort: ", m$fleets$fleet[i])]] <- v }
+    for (i in seq_along(m$mpas)) { v <- input[[paste0("bmpa_", i)]]; if (length(v)) f[[paste0("closure: ", m$mpas[i])]] <- v }
+    dd <- conn_ds(); for (i in seq_len(nrow(dd))) { v <- .vals(input[[paste0("bdrv_", i)]]); if (length(v)) f[[paste0("change: ", dd$dataset[i])]] <- v }
+    if (isTRUE(input$b_drv) && length(s$builder_drivers)) f[["05b driver maps"]] <- c("yes", "no")
+    if (isTRUE(input$b_resp) && length(s$responses)) f[["05c response functions"]] <- c("yes", "no")
+    yv <- .vals(input$b_years); if (length(yv)) f[["years"]] <- yv
+    if (!length(f)) return(data.table())
+    as.data.table(expand.grid(f, stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)) })
+  output$b_count <- renderUI({ x <- combos(); if (!nrow(x)) return(.help("No values given: the batch would be the single run above."))
+    tags$p(class = if (nrow(x) > 100) "text-danger fw-semibold" else "fw-semibold", nrow(x), " runs",
+           if (nrow(x) > 100) " - many runs: each takes from seconds to minutes" else "") })
+  output$b_table <- renderTable({ x <- combos(); if (!nrow(x)) return(NULL); utils::head(x, 30) })
+  ## scenario of one combination
+  .apply_combo <- function(s, row) {
+    lab <- character(0)
+    for (nm in names(row)) { v <- row[[nm]]
+      if (startsWith(nm, "effort: ")) { fl <- sub("^effort: ", "", nm); s$effort[fl] <- as.numeric(v); lab <- c(lab, paste0(fl, " x", v)) }
+      else if (startsWith(nm, "closure: ")) { mp <- sub("^closure: ", "", nm); s$mpa[[mp]]$mode <- v; lab <- c(lab, paste0(mp, " ", v)) }
+      else if (startsWith(nm, "change: ")) { ds <- sub("^change: ", "", nm); o <- s$drv_mods[[ds]]
+        op <- if (!is.null(o) && nzchar(o$op %||% "")) o$op else "+"; s$drv_mods[[ds]] <- list(op = op, value = as.numeric(v))
+        lab <- c(lab, paste0(substr(ds, 1, 24), " ", op, v)) }
+      else if (nm == "05b driver maps") { if (v == "no") s$builder_drivers <- character(0); lab <- c(lab, paste0("05b ", v)) }
+      else if (nm == "05c response functions") { if (v == "no") s$responses <- character(0); lab <- c(lab, paste0("05c ", v)) }
+      else if (nm == "years") { s$years <- as.integer(v); lab <- c(lab, paste0(v, " y")) } }
+    list(s = s, label = paste(lab, collapse = ", "))
+  }
+  observeEvent(input$run_batch, { x <- combos(); if (!nrow(x)) { showNotification("Give at least one setting several values.", type = "warning"); return() }
+    if (!ready()) return()
+    b <- paste0(format(Sys.time(), "%Y%m%d_%H%M"), if (nzchar(input$label %||% "")) paste0(" ", input$label) else "")
+    base <- scenario()
+    q <- lapply(seq_len(nrow(x)), function(i) { row <- as.list(x[i]); a <- .apply_combo(base, row)
+      list(s = a$s, label = a$label, batch = b, factors = row) })
+    rv$queue <- c(rv$queue, q)
+    showNotification(sprintf("Batch '%s': %d runs queued, %d at a time", b, length(q), as.integer(input$b_par %||% 1)), type = "message") })
+
+  ## --- 6 Batch: all runs of a batch together ---------------------------------------------
+  observe({ r <- runs(); b <- if (nrow(r)) unique(r[nzchar(batch), batch]) else character(0)
+    updateSelectInput(session, "bt_batch", choices = b, selected = if (isolate(input$bt_batch) %in% b) isolate(input$bt_batch) else b[1]) })
+  bt_runs <- reactive({ r <- runs(); req(nrow(r), input$bt_batch); r[batch == input$bt_batch & status == "done"] })
+  observe({ r <- bt_runs(); ch <- stats::setNames(r$id, r$label)
+    updateSelectInput(session, "bt_ref", choices = ch, selected = if (isolate(input$bt_ref) %in% ch) isolate(input$bt_ref) else ch[1]) })
+  bt_data <- reactive({ r <- bt_runs(); req(nrow(r))
+    rbindlist(lapply(seq_len(nrow(r)), function(i) { d <- run_data(r$id[i])
+      x <- switch(input$bt_src, sim_b = d$sim_b[, .(year, group, value)], sim_c = d$sim_c[, .(year, group, value)],
+                  spc_b = d$spc[what == "Biomass", .(year, group = name, value)])
+      if (!nrow(x)) return(NULL); x[, `:=`(id = r$id[i], run = r$label[i])] })) })
+  observe({ x <- bt_data(); g <- sort(unique(x$group))
+    updateSelectInput(session, "bt_group", choices = g, selected = if (isolate(input$bt_group) %in% g) isolate(input$bt_group) else g[1]) })
+  output$bt_ts <- renderPlot({ x <- bt_data(); req(nrow(x), input$bt_group); x <- x[group == input$bt_group & is.finite(value)]
+    validate(need(nrow(x) > 0, "No values of this group."))
+    x[, ref := id == input$bt_ref]
+    ggplot(x, aes(year, value, group = id, colour = run)) + geom_line(data = x[ref == FALSE], linewidth = 0.7) +
+      geom_line(data = x[ref == TRUE], colour = "black", linewidth = 1.4) +
+      labs(title = paste(input$bt_group, "- all runs of the batch (black: reference)"), x = NULL, y = "t/km2", colour = NULL) +
+      theme_minimal(base_size = 12) + theme(legend.position = "bottom") + guides(colour = guide_legend(ncol = 2)) })
+  bt_last <- reactive({ x <- bt_data(); req(nrow(x), input$bt_ref)
+    ly <- x[, .(ly = max(year)), by = id][, min(ly)]
+    v <- x[abs(year - ly) < 0.5, .(value = mean(value)), by = .(id, run, group)]
+    ref <- v[id == input$bt_ref, .(group, ref = value)]
+    v <- merge(v, ref, by = "group", all.x = TRUE)[, pct := 100 * (value / ref - 1)]
+    v[, year := floor(ly)][] })
+  output$bt_heat <- renderPlot({ v <- bt_last(); req(nrow(v)); v <- v[is.finite(pct)]
+    lim <- max(1, stats::quantile(abs(v$pct), 0.95, na.rm = TRUE))
+    ggplot(v, aes(group, run, fill = pmax(-lim, pmin(lim, pct)))) + geom_tile(colour = "white") +
+      geom_text(aes(label = sprintf("%+.0f", pct)), size = 3) +
+      scale_fill_gradient2(low = "#b2182b", mid = "white", high = "#2166ac", name = "% vs reference") +
+      labs(title = sprintf("Change against the reference run, year %d", v$year[1]), x = NULL, y = NULL) +
+      theme_minimal(base_size = 12) + theme(axis.text.x = element_text(angle = 45, hjust = 1)) })
+  output$bt_table <- renderTable({ v <- bt_last(); req(nrow(v)); dcast(v, run ~ group, value.var = "pct", fun.aggregate = function(z) round(mean(z), 1)) })
+  output$bt_dl <- downloadHandler(function() paste0("batch_", gsub("[^A-Za-z0-9]+", "_", input$bt_batch), ".csv"),
+                                  function(file) fwrite(bt_last()[, .(run, id, group, year, value, reference = ref, pct_vs_reference = round(pct, 2))], file))
+
+  ## --- Results: inputs the run used ---------------------------------------------------------------
+  ## Ecospace RunInfo / map CSV headers list the driver file and, per layer,
+  ## the dataset connected to it: what EwE itself used
+  output$inp_layers <- renderTable({ d <- run_data(input$res_run); req(d)
+    f <- c(list.files(file.path(RUNS_DIR, d$id, "out"), "RunInfo\\.txt$", recursive = TRUE, full.names = TRUE),
+           list.files(file.path(RUNS_DIR, d$id, "out"), "^EcospaceMapBiomass-.*\\.csv$", recursive = TRUE, full.names = TRUE))[1]
+    validate(need(!is.na(f), "No Ecospace output in this run (Ecosim only, or the run failed)."))
+    l <- readLines(f, n = 80, warn = FALSE); l <- l[grepl("^(Layer_|ExternalDataConfigFile|EcospaceScenario|MapRows|MapCols|MapCellSize|NoActiveCells)", l)]
+    kv <- strsplit(l, ",", fixed = TRUE)
+    data.table(setting = sub("^Layer_", "Layer: ", vapply(kv, `[`, "", 1)), value = vapply(kv, function(z) paste(z[-1], collapse = ","), "")) })
+  output$inp_notes <- renderUI({ d <- run_data(input$res_run); req(d); n <- unlist(d$meta$notes); mods <- d$meta$drv_mods
+    tagList(if (length(n)) tags$ul(class = "small", lapply(n, tags$li)),
+            if (length(mods)) .help("Changed maps: ", paste(names(mods), vapply(mods, function(o) paste(o$op, o$value), ""), collapse = "; "))) })
+  ## the driver file the run read: its own (extra/drivers_wmed.xml) or the model's
+  run_drv <- reactive({ d <- run_data(input$res_run); req(d)
+    own <- file.path(RUNS_DIR, d$id, "extra", "drivers_wmed.xml")
+    f <- if (file.exists(own)) own else { df <- d$meta$drivers_file %||% ""; if (nzchar(df)) file.path(d$meta$model_dir, df) else NA_character_ }
+    if (is.na(f) || !file.exists(f)) return(NULL)
+    list(file = f, ds = ewer_driver_datasets(f), model_dir = d$meta$model_dir, extra = file.path(RUNS_DIR, d$id, "extra")) })
+  observe({ r <- run_drv(); ds <- if (is.null(r)) character(0) else r$ds$dataset
+    updateSelectInput(session, "inp_ds", choices = ds, selected = if (isolate(input$inp_ds) %in% ds) isolate(input$inp_ds) else ds[1]) })
+  inp_files <- reactive({ r <- run_drv(); req(r, input$inp_ds)
+    x <- paste(readLines(r$file, warn = FALSE), collapse = "\n")
+    blk <- regmatches(x, regexpr(paste0("<Name>", gsub("([][().*+?^${}|\\\\])", "\\\\\\1", input$inp_ds), "</Name>.*?</Dataset>"), x))
+    req(length(blk))
+    src <- sub(".*<Source[^>]*>([^<]*)</Source>.*", "\\1", blk); rel <- grepl('IsRelative="True"', blk)
+    dir <- if (rel) file.path(dirname(r$file), src) else if (startsWith(src, "/in/_run/")) file.path(r$extra, sub("^/in/_run/", "", src)) else
+      if (startsWith(src, "/in/")) file.path(r$model_dir, sub("^/in/", "", src)) else src
+    fl <- regmatches(blk, gregexpr('<File Date="[^"]+">[^<]+</File>', blk))[[1]]
+    data.table(date = sub('<File Date="([^"]+)">.*', "\\1", fl), file = file.path(dir, sub('.*">([^<]+)</File>', "\\1", fl))) })
+  output$inp_date_ui <- renderUI({ f <- inp_files(); req(nrow(f))
+    selectInput("inp_date", "Date of the map", f$date, selected = f$date[1], width = "100%") })
+  output$inp_map <- renderPlot({ f <- inp_files(); req(nrow(f), input$inp_date); p <- f[date == input$inp_date, file][1]
+    validate(need(file.exists(p), paste("Map not found:", p)))
+    a <- ewer_read_asc(p)
+    ggplot(a, aes(x, y, fill = value)) + geom_tile() + coord_equal(expand = FALSE) + scale_fill_viridis_c(na.value = "grey92", name = NULL) +
+      labs(title = paste(input$inp_ds, "-", input$inp_date), subtitle = p, x = NULL, y = NULL) + theme_minimal(base_size = 12) })
 
   ## --- results of a run ---------------------------------------------------------------------
   .cache <- new.env()
@@ -291,7 +486,8 @@ server <- function(input, output, session) {
     sim <- if (input$res_what == "Biomass") d$sim_b else d$sim_c
     a <- sim[group %in% input$res_groups, .(year, group, value, source = "Ecosim")]
     b <- d$spc[what == input$res_what & name %in% input$res_groups, .(year, group = name, value, source = "Ecospace (mean over cells)")]
-    x <- rbind(a, b); req(nrow(x))
+    x <- rbind(a, b)[!is.na(group) & is.finite(value)]
+    validate(need(nrow(x) > 0, "No results of these groups in this run (did the run finish? see its log in tab 3)."))
     ggplot(x, aes(year, value, colour = source)) + geom_line(linewidth = 0.8) + facet_wrap(~group, scales = "free_y") +
       scale_colour_manual(values = c("Ecosim" = "#0b4f6c", "Ecospace (mean over cells)" = "#e07b00")) +
       labs(x = NULL, y = paste(input$res_what, "(t/km2)"), colour = NULL, title = paste(d$id, "-", input$res_what)) +
@@ -320,7 +516,7 @@ server <- function(input, output, session) {
     get1 <- function(d) switch(input$cmp_src, sim_b = d$sim_b[, .(year, group, value)], sim_c = d$sim_c[, .(year, group, value)],
                                spc_b = d$spc[what == "Biomass", .(year, group = name, value)])
     rbind(get1(a)[group %in% input$cmp_groups][, run := paste("A:", a$id)], get1(b)[group %in% input$cmp_groups][, run := paste("B:", b$id)]) })
-  output$cmp_ts <- renderPlot({ x <- cmp_ts(); req(nrow(x))
+  output$cmp_ts <- renderPlot({ x <- cmp_ts()[!is.na(group) & is.finite(value)]; validate(need(nrow(x) > 0, "No results of these groups in these runs."))
     ggplot(x, aes(year, value, colour = run, linewidth = run)) + geom_line() + facet_wrap(~group, scales = "free_y") +
       scale_colour_manual(values = stats::setNames(c("grey55", "#d73027"), sort(unique(x$run)))) +
       scale_linewidth_manual(values = stats::setNames(c(2, 0.8), sort(unique(x$run))), guide = "none") +
