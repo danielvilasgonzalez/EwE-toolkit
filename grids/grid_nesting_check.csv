@@ -1,0 +1,25 @@
+region;coarse;fine;block;same_lattice;max_abs_diff_water_fraction
+alboran;alboran_30arcmin;alboran_15arcmin;2 x 2;TRUE;5e-04
+alboran;alboran_15arcmin;alboran_5arcmin;3 x 3;TRUE;0,000444
+alboran;alboran_10arcmin;alboran_5arcmin;2 x 2;TRUE;5,96e-08
+alboran;alboran_5arcmin;alboran_2p5arcmin;2 x 2;TRUE;5,96e-08
+balearic;balearic_30arcmin;balearic_15arcmin;2 x 2;TRUE;5e-04
+balearic;balearic_15arcmin;balearic_5arcmin;3 x 3;TRUE;0,000444
+balearic;balearic_10arcmin;balearic_5arcmin;2 x 2;TRUE;5,96e-08
+balearic;balearic_5arcmin;balearic_2p5arcmin;2 x 2;TRUE;5,96e-08
+nwmed;nwmed_30arcmin;nwmed_15arcmin;2 x 2;TRUE;5e-04
+nwmed;nwmed_15arcmin;nwmed_5arcmin;3 x 3;TRUE;0,000444
+nwmed;nwmed_10arcmin;nwmed_5arcmin;2 x 2;TRUE;5,96e-08
+nwmed;nwmed_5arcmin;nwmed_2p5arcmin;2 x 2;TRUE;5,96e-08
+sardinia_corsica;sardinia_corsica_30arcmin;sardinia_corsica_15arcmin;2 x 2;TRUE;0,00075
+sardinia_corsica;sardinia_corsica_15arcmin;sardinia_corsica_5arcmin;3 x 3;TRUE;0,000444
+sardinia_corsica;sardinia_corsica_10arcmin;sardinia_corsica_5arcmin;2 x 2;TRUE;5,96e-08
+sardinia_corsica;sardinia_corsica_5arcmin;sardinia_corsica_2p5arcmin;2 x 2;TRUE;5,96e-08
+tyrrhenian;tyrrhenian_30arcmin;tyrrhenian_15arcmin;2 x 2;TRUE;0,00075
+tyrrhenian;tyrrhenian_15arcmin;tyrrhenian_5arcmin;3 x 3;TRUE;0,000444
+tyrrhenian;tyrrhenian_10arcmin;tyrrhenian_5arcmin;2 x 2;TRUE;5,96e-08
+tyrrhenian;tyrrhenian_5arcmin;tyrrhenian_2p5arcmin;2 x 2;TRUE;5,96e-08
+wmed;wmed_30arcmin;wmed_15arcmin;2 x 2;TRUE;0,00075
+wmed;wmed_15arcmin;wmed_5arcmin;3 x 3;TRUE;0,000444
+wmed;wmed_10arcmin;wmed_5arcmin;2 x 2;TRUE;5,96e-08
+wmed;wmed_5arcmin;wmed_2p5arcmin;2 x 2;TRUE;5,96e-08

@@ -11,7 +11,12 @@
 ## regridded onto it, cell for cell, ready to load in Ecospace
 ## (Spatial-temporal data framework, or Map > Import).
 ##
-## INPUT - the base map, either
+## INPUT - the base map, one of
+##   ECOSPACE_GRID         the id of a common grid (grids/, made by 05g, e.g.
+##                         "wmed_5arcmin", "nwmed_2p5arcmin"): its depth.asc is
+##                         the base map, so drivers (and Ecospace outputs) of
+##                         different projects share the same cells. Wins over
+##                         the two options below. Or
 ##   ECOSPACE_CELL_SIZE    a cell size in degrees (e.g. 1/12 = 5 arc-min):
 ##                         05b MAKES the base map from the EMODnet
 ##                         bathymetry (ECOSPACE_BATHY_FILE, 1 arc-min):
@@ -35,7 +40,10 @@
 ## METHOD, per variable and month
 ##   1. Regrid native -> base map: area mean of the native cells inside a
 ##      base-map cell when the base map is coarser ("average"), bilinear
-##      when it is finer (terra::project; also reprojects).
+##      when it is finer (terra::project; also reprojects). Before a
+##      bilinear step the native map's land cells take the value of their
+##      sea neighbours (3 passes), so the coastal strip is not lost: fill
+##      the coast before interpolating, mask after.
 ##   2. Water cells of the base map left empty by the native land mask
 ##      (coast, narrow bays) are filled from their neighbours: mean of the
 ##      valid cells in a 3 x 3 window, repeated up to ECOSPACE_FILL_PASSES
@@ -81,6 +89,7 @@ if (!exists("out_dir", envir = .GlobalEnv, inherits = FALSE) || !exists("pcloud_
 ## --- Settings (set before sourcing to change) --------------------------
 .esp_default <- function(name, value) if (!exists(name, envir = .GlobalEnv, inherits = FALSE)) assign(name, value, envir = .GlobalEnv)
 .esp_default("ECOSPACE_DEPTH_FILE", file.path(pcloud_dir, "data", "Bathymetry", "depth_wmed.asc"))
+.esp_default("ECOSPACE_GRID", NULL)                                        # common grid id (grids/, 05g); NULL = the two below
 .esp_default("ECOSPACE_CELL_SIZE", NA_real_)                               # degrees; NA = the grid of ECOSPACE_DEPTH_FILE
 .esp_default("ECOSPACE_EXTENT", NULL)                                      # c(xmin, xmax, ymin, ymax); NULL = model GSAs' box
 .esp_default("ECOSPACE_BATHY_FILE", file.path(pcloud_dir, "data", "Bathymetry", "EMODnet_WMed_1arcmin.tif"))
@@ -113,6 +122,19 @@ if (length(setdiff(ECOSPACE_DRIVER_VARS, vars)))
   .esp_msg("[05b] Not made by 05 yet (skipped): ", paste(setdiff(ECOSPACE_DRIVER_VARS, vars), collapse = ", "))
 
 ## --- Base map --------------------------------------------------------------
+## common grid (05g): its depth.asc is the base map, its id the folder name
+.esp_common <- !is.null(ECOSPACE_GRID) && length(ECOSPACE_GRID) == 1 && !is.na(ECOSPACE_GRID) && nzchar(ECOSPACE_GRID)
+if (.esp_common) {
+  .gd <- file.path(if (exists("git_dir", envir = .GlobalEnv)) git_dir else dirname(.this_dir_esp), "grids")
+  ECOSPACE_DEPTH_FILE <- file.path(.gd, ECOSPACE_GRID, "depth.asc")
+  if (!file.exists(ECOSPACE_DEPTH_FILE)) {
+    .ids <- basename(list.dirs(.gd, recursive = FALSE))
+    stop("[05b] Common grid '", ECOSPACE_GRID, "' not found in ", .gd, if (length(.ids)) paste0(" (grids: ", paste(.ids, collapse = ", "), ")") else
+         " - run scripts/05g_common_grids.R", call. = FALSE)
+  }
+  ECOSPACE_CELL_SIZE <- NA_real_
+  .esp_msg("[05b] Common grid ", ECOSPACE_GRID, ": base map ", ECOSPACE_DEPTH_FILE)
+}
 .make_grid <- is.finite(suppressWarnings(as.numeric(ECOSPACE_CELL_SIZE))) && as.numeric(ECOSPACE_CELL_SIZE) > 0
 if (.make_grid) {
   cs <- as.numeric(ECOSPACE_CELL_SIZE)
@@ -158,7 +180,7 @@ if (sum(.dv < 0, na.rm = TRUE) > sum(.dv > 0, na.rm = TRUE)) {        # bathymet
 }
 water <- depth > 0
 n_water <- as.integer(terra::global(water, "sum", na.rm = TRUE)[1, 1])
-map_name <- if (.make_grid) paste0("grid_", gsub("\\.", "p", format(signif(as.numeric(ECOSPACE_CELL_SIZE) * 60, 4))), "arcmin") else
+map_name <- if (.esp_common) ECOSPACE_GRID else if (.make_grid) paste0("grid_", gsub("\\.", "p", format(signif(as.numeric(ECOSPACE_CELL_SIZE) * 60, 4))), "arcmin") else
   gsub("[^A-Za-z0-9_-]", "_", sub("\\.asc$", "", basename(ECOSPACE_DEPTH_FILE), ignore.case = TRUE))
 esp_dir <- file.path(ECOSPACE_ENV_DIR, "ecospace_drivers", map_name)
 dir.create(esp_dir, recursive = TRUE, showWarnings = FALSE)
@@ -231,6 +253,8 @@ for (v in vars) {
   for (i in seq_along(steps)) {
     s <- steps[[i]]
     src <- if (length(s$k) > 1) terra::app(r[[s$k]], mean, na.rm = TRUE) else r[[s$k]]
+    if (method == "bilinear") for (p in 1:3)                           # fill the coast before interpolating
+      src <- terra::cover(src, terra::focal(src, w = 3, fun = "mean", na.rm = TRUE, na.policy = "only"))
     a <- terra::project(src, depth, method = method)
     fl <- .fill_coast(a, ECOSPACE_FILL_PASSES)
     a <- fl$r

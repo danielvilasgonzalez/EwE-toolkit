@@ -129,7 +129,24 @@ output$esp_cell_km <- renderText({
   a <- input$esp_cell_arcmin; if (is.null(a) || !is.finite(a)) return("")
   sprintf("= %.4g degrees, about %.1f km E-W x %.1f km N-S at 40\u00b0N", a / 60, a / 60 * 111.32 * cos(40 * pi / 180), a / 60 * 111.32)
 })
+## common grids of the repo (grids/grid_registry.csv, 05g)
+.esp_grid_reg <- tryCatch(data.table::fread(file.path(.git_dir, "grids", "grid_registry.csv"), sep = ";", dec = ","), error = function(e) NULL)
+observe({
+  r <- .esp_grid_reg
+  if (is.null(r) || !nrow(r)) { updateSelectInput(session, "esp_common_grid", choices = c("(no grids - run scripts/05g_common_grids.R)" = "")); return() }
+  ch <- split(setNames(r$id, sprintf("%s - %s' (%d x %d, %s water cells)", r$region, format(r$arcmin), r$ncols, r$nrows,
+                                      format(r$water_cells, big.mark = ","))), r$label)
+  updateSelectInput(session, "esp_common_grid", choices = ch, selected = if ("wmed_10arcmin" %in% r$id) "wmed_10arcmin" else r$id[1])
+})
+output$esp_common_info <- renderText({
+  r <- .esp_grid_reg; id <- input$esp_common_grid
+  if (is.null(r) || is.null(id) || !nzchar(id)) return("")
+  x <- r[r$id == id]; if (!nrow(x)) return("")
+  sprintf("%.4g\u00b0 cells, about %.1f x %.1f km; corner %.4g E, %.4g N; %s km\u00b2 of water", x$cellsize_deg, x$cell_km_ew, x$cell_km_ns,
+          x$xllcorner, x$yllcorner, format(x$water_km2, big.mark = ","))
+})
 .esp_map_name <- function() {
+  if (identical(input$esp_grid_mode, "common") && !is.null(input$esp_common_grid) && nzchar(input$esp_common_grid)) return(input$esp_common_grid)
   if (identical(input$esp_grid_mode, "file")) { f <- ecospace_depth(); if (is.na(f)) f <- "depth_wmed.asc"
     gsub("[^A-Za-z0-9_-]", "_", sub("\\.asc$", "", basename(f), ignore.case = TRUE)) }
   else paste0("grid_", gsub("\\.", "p", format(signif(as.numeric(input$esp_cell_arcmin), 4))), "arcmin")
@@ -1191,7 +1208,9 @@ config_code <- reactive({
     if (isTRUE(input$catch_q) && !is.na(catch_path())) sprintf("CATCHABILITY_FILE <- \"%s\"   # uploaded catchability table", .fwd(catch_path())),
     if (!is.na(other_survey())) sprintf("OTHER_SURVEY_FILE <- \"%s\"   # biomass from any survey: species, year, biomass_t_km2", .fwd(other_survey())),
     if (identical(input$esp_grid_mode, "file") && !is.na(ecospace_depth())) sprintf("ECOSPACE_DEPTH_FILE <- \"%s\"   # Ecospace base map (05b)", .fwd(ecospace_depth())),
-    if (!identical(input$esp_grid_mode, "file") && is.finite(as.numeric(input$esp_cell_arcmin)))
+    if (identical(input$esp_grid_mode, "common") && !is.null(input$esp_common_grid) && nzchar(input$esp_common_grid))
+      sprintf("ECOSPACE_GRID <- \"%s\"   # common grid (grids/, 05g): Ecospace base map and drivers on the shared lattice (05b)", input$esp_common_grid),
+    if (identical(input$esp_grid_mode, "cell") && is.finite(as.numeric(input$esp_cell_arcmin)))
       sprintf("ECOSPACE_CELL_SIZE <- %s/60   # Ecospace base map at %s arc-min, depth from EMODnet (05b)", input$esp_cell_arcmin, input$esp_cell_arcmin),
     if (6 %in% steps_sel() && !is.null(input$esp_step)) sprintf("ECOSPACE_DRIVER_STEP <- \"%s\"", input$esp_step),
     if (any(c(5, 6) %in% steps_sel())) sprintf("ENV_SCENARIOS    <- c(%s)   # climate scenarios of the drivers (05s, 05b; optional, none = historical only)",
