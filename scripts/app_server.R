@@ -3086,3 +3086,37 @@ output$dl_catch_template <- downloadHandler(
     if (is.na(.catch_default) || !file.exists(.catch_default)) stop("Default catchability table not found in the pCloud data folder.")
     file.copy(.catch_default, file)
   })
+
+
+## --- Other EwE models of the Western Mediterranean (lib_ewe_model_inventory.R) ---
+source(file.path(.git_dir, "scripts", "lib_ewe_model_inventory.R"), local = TRUE)
+.models_inv <- reactive({
+  d <- .results_dir(); if (is.na(d) || !dir.exists(d)) return(NULL)
+  tryCatch(ewe_model_inventory(d, .git_dir), error = function(e) { message("[models] ", conditionMessage(e)); NULL })
+})
+output$mod_info <- renderUI({ x <- .models_inv()
+  if (is.null(x) || !nrow(x)) return(tags$div(class = "wm-help", "No list yet: run 03 (P/B and Q/B with EcoBase) once, it saves the EcoBase list."))
+  n <- table(factor(x$status, levels = c("Data read", "Shared, not read yet", "Not shared", "Not in EcoBase")))
+  tags$p(sprintf("%d models: %d with data read, %d shared but not read yet, %d in EcoBase but not shared, %d published but not in EcoBase.",
+                 nrow(x), n[[1]], n[[2]], n[[3]], n[[4]])) })
+output$mod_table <- renderUI({ x <- .models_inv(); if (is.null(x) || !nrow(x)) return(NULL)
+  x <- x[status %in% input$mod_status]; if (!nrow(x)) return(NULL)
+  col <- c("Data read" = "#d9f0dd", "Shared, not read yet" = "#fff3cd", "Not shared" = "#f8d7da", "Not in EcoBase" = "#e7e9ee")
+  num <- function(v) ifelse(is.na(v), "", as.character(v))
+  link <- function(doi, ref) if (!is.na(doi) && nzchar(doi)) tags$a(href = if (grepl("^http", doi)) doi else paste0("https://doi.org/", doi), target = "_blank", ref) else ref
+  hdr <- c("Status", "Model", "Year(s)", "Country", "Ecosim / Ecospace", "Groups", "Read: B / P/B / Q/B / diet", "FGs using its P/B, Q/B", "Reference", "Contact")
+  tags$div(style = "max-height: 560px; overflow: auto;",
+    tags$table(class = "table table-sm", style = "font-size: .85rem;",
+      tags$thead(tags$tr(lapply(hdr, tags$th))),
+      tags$tbody(lapply(seq_len(nrow(x)), function(i) { r <- x[i]
+        tags$tr(style = paste0("background:", col[[as.character(r$status)]]),
+          tags$td(as.character(r$status)), tags$td(tags$strong(r$model)), tags$td(r$period), tags$td(r$country),
+          tags$td(paste(c(if (isTRUE(r$ecosim)) "Ecosim", if (isTRUE(r$ecospace)) "Ecospace"), collapse = ", ")),
+          tags$td(num(r$groups)),
+          tags$td(if (identical(as.character(r$status), "Data read")) sprintf("%s / %s / %s / %s", num(r$with_B), num(r$with_PB), num(r$with_QB), num(r$with_diet)) else ""),
+          tags$td(if (r$FGs_using_its_PB_QB > 0) r$FGs_using_its_PB_QB else ""),
+          tags$td(link(r$doi, substr(ifelse(is.na(r$reference), "", r$reference), 1, 220)), if (!is.null(r$note) && !is.na(r$note) && nzchar(r$note)) tags$div(class = "wm-help", r$note)),
+          tags$td(ifelse(is.na(r$contact), "", r$contact))) })))) })
+output$dl_models <- downloadHandler(
+  filename = function() "ewe_models_western_mediterranean.csv",
+  content = function(file) { x <- .models_inv(); if (is.null(x)) x <- data.table(); fwrite(x, file, sep = ";", dec = ",", bom = TRUE) })

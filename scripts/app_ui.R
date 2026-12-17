@@ -154,7 +154,8 @@ tagList(
           add(sub, '#run_summary', 'Run summary');
           var ex = add(sub, '#wm-results-explorers', 'Results explorers'), exl = $('<ul></ul>');
           [['#wm-haul-map-box', 'Survey hauls explorer'], ['#wm-fg-explorer', 'FG explorer'], ['#wm-fleet-explorer', 'Fleet explorer'],
-           ['#wm-diet-explorer', 'Diet explorer'], ['#wm-esp-explorer', 'Ecospace maps explorer'], ['#wm-resp-explorer', 'Responses explorer']
+           ['#wm-diet-explorer', 'Diet explorer'], ['#wm-esp-explorer', 'Ecospace maps explorer'], ['#wm-resp-explorer', 'Responses explorer'],
+           ['#wm-models-explorer', 'Other EwE models']
           ].forEach(function (e) { if ($(e[0]).length) add(exl, e[0], e[1], null, true); });
           ex.append(exl);
           add(sub, '#results', 'Key plots', '#wm-view-key');
@@ -577,6 +578,21 @@ tagList(
       downloadButton("dl_resp_fig", "Download this figure (.png)", class = "btn-sm btn-outline-secondary"),
       downloadButton("dl_resp_zip", "Download the response functions (.zip of csv)", class = "btn-sm btn-outline-secondary ms-2")),
     tags$div(class = "wm-help", "Blue: AquaMaps response function (species envelopes weighted by biomass in the FG), relative habitat capacity (maximum 1) over the range EwE uses for that function (X min to X max). Grey: histogram of the mean of each monthly Ecospace driver map of 05b (one value per month: the map\u2019s mean over the water cells; depth: every water cell of the base map), scaled so the tallest bar is 1 - where the curve is high but there is no grey, the model area does not reach those conditions on average. Choosing a scenario compares the monthly means of the last 10 historical years (grey) with those of the last 10 years of the scenario (red, e.g. 2041-2050), on the same bins, with their means as dashed lines and the change in the title."))),
+    tags$details(class = "card mb-3", id = "wm-models-explorer",
+      tags$summary(class = "card-header py-2", tags$strong("Other EwE models of the Western Mediterranean")),
+      tags$div(class = "wm-help px-3 pt-2", "Published Ecopath models in the GSAs of the model (or on their coast), whether EcoBase shares them, and which ones this run could read data from."),
+      tags$div(class = "card-body py-2",
+        div(class = "d-flex flex-wrap align-items-end gap-3",
+            checkboxGroupInput("mod_status", NULL, inline = TRUE,
+                               choices = c("Data read", "Shared, not read yet", "Not shared", "Not in EcoBase"),
+                               selected = c("Data read", "Shared, not read yet", "Not shared", "Not in EcoBase")),
+            downloadButton("dl_models", "Download the list (.csv)", class = "btn-sm btn-outline-secondary mb-3")),
+        uiOutput("mod_info"),
+        uiOutput("mod_table"),
+        tags$div(class = "wm-help mt-2", "EcoBase models: the list 03b_ecobase.R saved in the last run (ecobase_model_list_full.csv), kept when the centre of the model's area lies in a GSA of the model or within 0.35\u00b0 of one. ",
+                 tags$strong("Data read"), ": shared and its groups read by 03b (groups with B, P/B, Q/B, diet; FGs that take its P/B and Q/B). ",
+                 tags$strong("Not shared"), ": in EcoBase, but the authors did not allow the download (ask the contact). ",
+                 tags$strong("Not in EcoBase"), ": published models kept by hand in scripts/ewe_models_westmed_not_in_ecobase.csv (add rows there)."))),
     tags$div(class = "wm-results", uiOutput("results"))),
 
   ## Survey hauls map (Results): Leaflet, drawn from the server's
