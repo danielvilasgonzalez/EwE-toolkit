@@ -1,10 +1,11 @@
 ## EwE tool suite - EcospaceRunner. This file: apps/EcospaceRunner/app.R
 ## =================================================================
-## EcospaceRunner - run and compare EwE models
+## EcospaceRunner - Ecospace simulations in space and time
 ## Created by: Daniel Vilas
 ##
-## RUNS an EwE model (Ecopath -> Ecosim -> Ecospace) with the EwE automation
-## runner in Docker, and shows and compares the results. Building the model
+## Runs Ecospace models (space and time) under different parameter
+## configurations with the EwE automation runner in Docker, and shows and
+## compares the simulations. Building the model
 ## inputs is the job of the WMed-EwEbuilder page; this app only runs models.
 ##
 ##   1 Model     Docker and the runner image; the model folder (.eiixml,
@@ -28,43 +29,45 @@ suppressPackageStartupMessages({ library(shiny); library(data.table); library(gg
 ## the repository: the first folder up from here that holds scripts/lib_ewe_runner.R
 .repo <- local({ d <- normalizePath(.app_dir); for (i in 1:5) { if (file.exists(file.path(d, "scripts", "lib_ewe_runner.R"))) break; d <- dirname(d) }; d })
 source(file.path(.repo, "scripts", "lib_ewe_runner.R"))
+source(file.path(.repo, "apps", "suite_style.R"))          # the look of the EwE tool suite
 out_dir <- tryCatch({ source(file.path(.repo, "scripts", "wmed_paths.R")); wmed_set_paths(git_dir = .repo, quiet = TRUE); get("out_dir", envir = .GlobalEnv) },
                     error = function(e) NA_character_)
 if (is.null(out_dir) || is.na(out_dir)) out_dir <- path.expand("~/WMed_EwE_output")
 RUNS_DIR <- file.path(out_dir, "ewe_runs"); MODELS_DIR <- file.path(out_dir, "ewe_models")
 dir.create(RUNS_DIR, recursive = TRUE, showWarnings = FALSE)
 
-.card <- function(title, ...) bslib::card(bslib::card_header(title), bslib::card_body(...))
+.card <- function(title, ..., step = NULL, icon = NULL) suite_card(title, ..., step = step, icon = icon)
 .help <- function(...) tags$div(class = "text-muted small mb-2", ...)
 VAR_LAB <- c(temp_surf = "Sea surface temperature", temp_bot = "Bottom temperature", sal_surf = "Surface salinity",
              npp = "Net primary production", phyto_c = "Phytoplankton carbon", phyto_large = "Large phytoplankton", phyto_small = "Small phytoplankton")
 
 ## dark navbar: navbar_options() in bslib >= 0.9, bg/inverse before
-.nav_style <- if (exists("navbar_options", asNamespace("bslib"))) list(navbar_options = bslib::navbar_options(bg = "#0b4f6c", theme = "dark")) else
-  list(bg = "#0b4f6c", inverse = TRUE)
+.nav_style <- if (exists("navbar_options", asNamespace("bslib"))) list(navbar_options = bslib::navbar_options(bg = SUITE_PALETTE$ecospacerunner[["dark"]], theme = "dark")) else
+  list(bg = SUITE_PALETTE$ecospacerunner[["dark"]], inverse = TRUE)
 ui <- do.call(bslib::page_navbar, c(.nav_style, list(
-  title = "EcospaceRunner", id = "nav", fillable = FALSE,
-  theme = bslib::bs_theme(version = 5, primary = "#0b4f6c"),
-  header = tags$style(HTML(".shiny-notification{position:fixed;top:70px;right:16px} pre{max-height:420px;overflow:auto;font-size:.75rem}
-                            .table{font-size:.82rem} .ewer-status{font-weight:600}")),
-  bslib::nav_panel("1 Model",
+  title = suite_brand("ecospacerunner"), window_title = "EcospaceRunner", id = "nav", fillable = FALSE,
+  theme = suite_theme("ecospacerunner"),
+  header = tagList(suite_page_parts("ecospacerunner", .repo, "Ecospace simulations in space and time under different parameter configurations"),
+                   tags$style(HTML(".shiny-notification{position:fixed;top:70px;right:16px} pre{max-height:420px;overflow:auto;font-size:.75rem;border-radius:8px;background:#f6f8fa;padding:.6rem}
+                            .table{font-size:.82rem} .ewer-status{font-weight:600}"))),
+  bslib::nav_panel(suite_tab("1", "Model"), value = "1 Model",
     bslib::layout_columns(col_widths = c(5, 7),
-      .card("Runner",
+      .card("Runner", step = "1", icon = "\U0001f433",
         .help("The EwE automation runner (Eii.Ecopath.Runner) runs in Docker. Start Docker Desktop first. ",
               "On an Apple-silicon Mac turn on Rosetta in Docker Desktop (Settings > General)."),
         uiOutput("docker_status"),
         actionButton("check", "Check Docker", class = "btn-sm btn-outline-primary"),
         actionButton("pull", "Download the runner image", class = "btn-sm btn-outline-secondary")),
-      .card("Model",
+      .card("Model", step = "1", icon = "\U0001f41f",
         .help("A folder with the EwE model as .eiixml (in EwE: save the model as XML) and the files it uses: driver files (.xml), maps (.asc), vulnerability files."),
         textInput("model_dir", "Model folder", value = "", width = "100%", placeholder = "/path/to/model folder"),
         actionButton("load", "Load model", class = "btn-primary btn-sm"),
         actionButton("example", "Use the example model (Anchovy Bay)", class = "btn-sm btn-outline-secondary"),
         tags$hr(), uiOutput("model_summary"))),
-    .card("What the model has", uiOutput("model_tables"))),
-  bslib::nav_panel("2 Scenario",
+    .card("What the model has", step = "1", icon = "\U0001f9e9", uiOutput("model_tables"))),
+  bslib::nav_panel(suite_tab("2", "Scenario"), value = "2 Scenario",
     bslib::layout_columns(col_widths = c(4, 4, 4),
-      .card("Scenario and years",
+      .card("Scenario and years", step = "2", icon = "\U0001f4c5",
         textInput("label", "Run name", value = "", placeholder = "e.g. base, closure 2025"),
         selectInput("ecosim", "Ecosim scenario", choices = NULL),
         selectInput("timeseries", "Ecosim time series", choices = NULL),
@@ -74,12 +77,12 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         numericInput("save_first", "Save Ecospace maps from year", 2000, min = 1800, max = 2300),
         checkboxInput("ibm", "Ecospace: individual-based stanzas (IBM)", TRUE),
         selectInput("drivers_file", "Driver file (spatial-temporal data)", choices = NULL)),
-      .card("Fishing and closures",
+      .card("Fishing and closures", step = "2", icon = "\U0001f3a3",
         .help("Effort of each fleet relative to the model (1 = as in the model), the whole run."),
         uiOutput("effort_ui"), tags$hr(),
         .help("Closures (MPAs) of the Ecospace scenario."),
         uiOutput("mpa_ui")),
-      .card("WMed-EwEbuilder inputs",
+      .card("WMed-EwEbuilder inputs", step = "2", icon = "\U0001f321\ufe0f",
         textInput("builder_out", "WMed-EwEbuilder output folder", value = out_dir, width = "100%"),
         selectInput("env_scen", "Environment scenario (05b / 05s)", choices = NULL),
         tags$b("Driver maps (05b)"),
@@ -88,7 +91,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         tags$b("Response functions (05c)"),
         .help("A response function of the model can take the AquaMaps envelope of an FG (trapezoid Min, PrefMin, PrefMax, Max) from 05c."),
         uiOutput("resp_ui"))),
-    .card("Batch: several scenarios from combinations of values",
+    .card("Batch: several scenarios from combinations of values", step = "2", icon = "\U0001f501",
       .help("Give several values to compare (fleet effort: numbers separated by commas; closures: tick the options). ",
             "Every combination is one run; settings left empty keep the single value chosen above. ",
             "The runs of a batch are compared together in the Batch tab."),
@@ -103,18 +106,18 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
           numericInput("b_par", "Runs at the same time", 2, min = 1, max = 6))),
       uiOutput("b_count"), tableOutput("b_table"),
       actionButton("run_batch", "Run all combinations", class = "btn-primary")),
-    .card("Run-info that will be sent to the runner (single run)", verbatimTextOutput("runinfo_preview"))),
-  bslib::nav_panel("3 Run",
+    .card("Run-info that will be sent to the runner (single run)", step = "2", icon = "\U0001f9fe", verbatimTextOutput("runinfo_preview"))),
+  bslib::nav_panel(suite_tab("3", "Run"), value = "3 Run",
     bslib::layout_columns(col_widths = c(4, 8),
-      .card("Run",
+      .card("Run", step = "3", icon = "\u25b6\ufe0f",
         actionButton("run", "Run", class = "btn-primary btn-lg", width = "100%"),
         tags$div(class = "mt-2", uiOutput("run_state")),
         .help("A run goes on in the background; the log updates every few seconds.")),
-      .card("Log of the run", verbatimTextOutput("run_log"))),
-    .card("Runs", tableOutput("runs_table"))),
-  bslib::nav_panel("4 Results",
+      .card("Log of the run", step = "3", icon = "\U0001f4dc", verbatimTextOutput("run_log"))),
+    .card("Runs", step = "3", icon = "\U0001f4cb", tableOutput("runs_table"))),
+  bslib::nav_panel(suite_tab("4", "Results"), value = "4 Results",
     bslib::layout_columns(col_widths = c(3, 9),
-      .card("Show",
+      .card("Show", step = "4", icon = "\U0001f441\ufe0f",
         selectInput("res_run", "Run", choices = NULL),
         selectizeInput("res_groups", "Groups", choices = NULL, multiple = TRUE),
         radioButtons("res_what", "Time series", c("Biomass", "Catch"), inline = TRUE),
@@ -131,9 +134,9 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
           bslib::layout_columns(col_widths = c(6, 6), selectInput("inp_ds", "Driver dataset of the run", choices = NULL, width = "100%"),
                                 uiOutput("inp_date_ui")),
           plotOutput("inp_map", height = "460px"))))),
-  bslib::nav_panel("5 Compare",
+  bslib::nav_panel(suite_tab("5", "Compare"), value = "5 Compare",
     bslib::layout_columns(col_widths = c(3, 9),
-      .card("Runs",
+      .card("Runs", step = "5", icon = "\U0001f4cb",
         selectInput("cmp_a", "Run A (reference)", choices = NULL),
         selectInput("cmp_b", "Run B", choices = NULL),
         selectizeInput("cmp_groups", "Groups", choices = NULL, multiple = TRUE),
@@ -145,9 +148,9 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       bslib::navset_card_tab(
         bslib::nav_panel("Time series", plotOutput("cmp_ts", height = "520px"), tableOutput("cmp_table")),
         bslib::nav_panel("Maps", plotOutput("cmp_map", height = "520px"))))),
-  bslib::nav_panel("6 Batch",
+  bslib::nav_panel(suite_tab("6", "Batch"), value = "6 Batch",
     bslib::layout_columns(col_widths = c(3, 9),
-      .card("Batch",
+      .card("Batch", step = "6", icon = "\U0001f501",
         selectInput("bt_batch", "Batch", choices = NULL),
         radioButtons("bt_src", "Values", c("Ecosim biomass" = "sim_b", "Ecosim catch" = "sim_c", "Ecospace mean biomass" = "spc_b"), selected = "sim_b"),
         selectInput("bt_ref", "Reference run", choices = NULL),

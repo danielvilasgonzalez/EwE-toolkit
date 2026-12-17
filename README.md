@@ -148,16 +148,22 @@ The floating **Run / Results / Methods** bar jumps around the page; **Hide metho
 
 ## EwE tool suite
 
+<p>
+<img src="scripts/images/wmed_ewebuilder_logo_map4.png" alt="WMed-EwEbuilder" height="64">
+<img src="scripts/images/dietminer_logo.png" alt="DietMiner" height="64">
+<img src="scripts/images/ecospacerunner_logo.png" alt="EcospaceRunner" height="64">
+</p>
+
 Three apps in this repository, each for one job. Start them from R with the
 repository folder as the working directory.
 
 | App | What it does | Start |
 |---|---|---|
 | **WMed-EwEbuilder** | Builds the EwE inputs (biomass, fisheries, P/B, Q/B, diets, drivers, Ecospace maps) | Render `scripts/WMed-EwEbuilder.qmd` |
-| **DietMiner** | Reads diet data from papers, reports and grey literature (any language, scanned too) with AI, checks it, and writes it in the metaweb DATA_ENTRY format | `shiny::runApp("apps/DietMiner")` |
-| **EcospaceRunner** | Runs EwE models (Ecopath, Ecosim, Ecospace) in Docker, scenario batches, results and comparisons | `shiny::runApp("apps/EcospaceRunner")` |
+| **DietMiner** | Diets of marine organisms from the literature: finds papers, reports and grey literature (any language, scanned too), reads their diet data with AI, validates it and writes it in the metaweb DATA_ENTRY format | `shiny::runApp("apps/DietMiner")` |
+| **EcospaceRunner** | Ecospace simulations in space and time: runs Ecospace models (in Docker) under different parameter configurations, batches of combinations, maps and comparisons | `shiny::runApp("apps/EcospaceRunner")` |
 
-They share the common grids (`grids/`, made by `scripts/05g_common_grids.R`): one lattice for every region and resolution, so driver maps and Ecospace outputs line up between projects.
+They share one look (`apps/suite_style.R`: logo bar, cards and colours of the builder; blue builder, teal DietMiner, indigo EcospaceRunner; logos and icons in `scripts/images/`, SVG and PNG) and the common grids (`grids/`, made by `scripts/05g_common_grids.R`): one lattice for every region and resolution, so driver maps and Ecospace outputs line up between projects.
 
 ### DietMiner
 
@@ -201,13 +207,21 @@ the group's trophic database. Functions: `apps/DietMiner/lib_dietminer.R`.
   in order), new taxonomic codes, the reference row and the log (`.xlsx`,
   or `.csv` with `;` and decimal `,`); one source or all.
 
+**Example to try it**: `apps/DietMiner/example/` has an invented two-page paper
+(`example_diet_paper.pdf`: a Spanish table for hake with %W, %N, %F and subtotal
+rows, a French table for red mullet) and its answer key
+(`example_answer_key.xlsx`, 20 records in the DATA_ENTRY columns). Add the PDF in
+2 Sources, extract it, then 4 Validate > Compare with the answer key (reference
+EX1). `make_example.R` rebuilds both. All values are made up.
+
 Packages: shiny, bslib, DT, data.table, ggplot2, httr2, jsonlite, pdftools,
 qpdf, png, base64enc, readxl, openxlsx. Works on Windows and macOS.
 
 ### EcospaceRunner
 
-`apps/EcospaceRunner/app.R` RUNS an EwE model (Ecopath, Ecosim, Ecospace) and shows the
-results; it does not build inputs. It uses the EwE automation runner
+`apps/EcospaceRunner/app.R` runs Ecospace models (space and time) under
+different parameter configurations and shows and compares the simulations;
+it does not build inputs. It uses the EwE automation runner
 ([Eii.Ecopath.Runner](https://github.com/Official-EwE/Eii.Ecopath.Runner),
 EUPL-1.2) in Docker:
 

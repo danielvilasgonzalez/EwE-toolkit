@@ -286,11 +286,11 @@ DOCKER <- .rt_docker()
         d1 <- mp[what == w]
         dd <- dcast(d1, row + col ~ panel, value.var = "value")[, diff := `Closure from 2025` - Reference]
         ga <- ggplot2::ggplot(d1, ggplot2::aes(col, -row, fill = value)) + ggplot2::geom_raster() + ggplot2::facet_wrap(~panel) +
-          ggplot2::scale_fill_viridis_c(na.value = "grey90") + ggplot2::coord_equal() +
+          ggplot2::scale_fill_viridis_c(na.value = "grey90") + ggplot2::coord_equal(expand = FALSE) +
           ggplot2::labs(title = w, x = NULL, y = NULL, fill = NULL) + ggplot2::theme_void(base_size = 9)
         gb <- ggplot2::ggplot(dd, ggplot2::aes(col, -row, fill = diff)) + ggplot2::geom_raster() +
           ggplot2::facet_wrap(~"Closure - reference") +
-          ggplot2::scale_fill_gradient2(low = "#b2182b", mid = "white", high = "#2166ac", na.value = "grey90") + ggplot2::coord_equal() +
+          ggplot2::scale_fill_gradient2(low = "#b2182b", mid = "white", high = "#2166ac", na.value = "grey90") + ggplot2::coord_equal(expand = FALSE) +
           ggplot2::labs(title = " ", x = NULL, y = NULL, fill = NULL) + ggplot2::theme_void(base_size = 9)
         list(ga, gb)
       })

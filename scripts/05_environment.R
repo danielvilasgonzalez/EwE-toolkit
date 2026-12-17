@@ -643,7 +643,7 @@ for (nm in names(ENV_DATASETS)) {
       x
     }))
     if (!nrow(d)) return(invisible())
-    g <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = value)) + ggplot2::geom_raster() + ggplot2::coord_quickmap() +
+    g <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = value)) + ggplot2::geom_raster() + ggplot2::coord_quickmap(expand = FALSE) +
       ggplot2::facet_wrap(~panel, ncol = ncol, scales = "free") +
       ggplot2::scale_fill_viridis_c(name = "relative\n(0-1 per panel)") +
       ggplot2::labs(x = "longitude (own grid)", y = "latitude (own grid)", title = "Inputs on their own grids (first month), before regridding") +

@@ -182,10 +182,12 @@ tagList(
   ## Other apps of the EwE tool suite ----------------------------------------
   tags$div(class = "wm-suite", style = "display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.2rem 0 1rem;padding:.6rem .9rem;border:1px solid #d0d7de;border-radius:.6rem;background:#f7f9fa",
     tags$strong("Other tools of the suite:"),
-    actionButton("suite_diet", "DietMiner", icon = icon("book-open"), class = "btn-sm btn-outline-success",
-                 title = "Find papers with diet data and read them into the metaweb DATA_ENTRY format"),
-    actionButton("suite_runner", "EcospaceRunner", icon = icon("play"), class = "btn-sm btn-outline-primary",
-                 title = "Run EwE models (Ecopath, Ecosim, Ecospace) in Docker, scenario batches and comparisons"),
+    actionButton("suite_diet", tagList(tags$img(src = "images/dietminer_icon.png", alt = "", style = "height:22px;margin-right:.35rem;vertical-align:-5px"), "DietMiner"),
+                 class = "btn-sm btn-outline-success",
+                 title = "Diets of marine organisms from the literature: find papers, read their diet data, validate it and export it to the trophic database"),
+    actionButton("suite_runner", tagList(tags$img(src = "images/ecospacerunner_icon.png", alt = "", style = "height:22px;margin-right:.35rem;vertical-align:-5px"), "EcospaceRunner"),
+                 class = "btn-sm btn-outline-primary",
+                 title = "Ecospace simulations in space and time under different parameter configurations: batches, maps and comparisons"),
     uiOutput("suite_links", inline = TRUE),
     tags$small(class = "text-muted", "each opens in a new tab, started from this R session (first start: a few seconds)"),
     tags$script(HTML("(function () { function reg() { Shiny.addCustomMessageHandler('wm_open_url', function (u) { window.open(u, '_blank'); }); }

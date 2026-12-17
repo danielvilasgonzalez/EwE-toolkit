@@ -32,6 +32,8 @@ suppressPackageStartupMessages({ library(shiny); library(data.table); library(gg
 .find_repo <- function(d = getwd()) { for (i in 1:5) { if (file.exists(file.path(d, "scripts", "wmed_paths.R"))) return(d); d <- dirname(d) }; NA_character_ }
 .app_dir <- getwd(); .repo <- .find_repo()
 source(file.path(.app_dir, "lib_dietminer.R"))
+source(file.path(dirname(.app_dir), "suite_style.R"))        # the look of the EwE tool suite (apps/suite_style.R)
+.root <- if (is.na(.repo)) dirname(dirname(.app_dir)) else .repo
 out_dir <- tryCatch({ source(file.path(.repo, "scripts", "wmed_paths.R")); wmed_set_paths(git_dir = .repo, quiet = TRUE); get("out_dir", envir = .GlobalEnv) },
                     error = function(e) NA_character_)
 LIB_DIR <- if (is.null(out_dir) || is.na(out_dir)) path.expand("~/DietMiner") else file.path(out_dir, "dietminer")
@@ -40,25 +42,25 @@ SETTINGS <- file.path(LIB_DIR, "settings.json")       # template path and names 
 .settings <- function() if (file.exists(SETTINGS)) jsonlite::read_json(SETTINGS) else list()
 .save_settings <- function(...) { s <- modifyList(.settings(), list(...)); jsonlite::write_json(s, SETTINGS, auto_unbox = TRUE, pretty = TRUE) }
 
-.card <- function(title, ...) bslib::card(bslib::card_header(title), bslib::card_body(...))
+.card <- function(title, ..., step = NULL, icon = NULL) suite_card(title, ..., step = step, icon = icon)
 .help <- function(...) tags$div(class = "text-muted small mb-2", ...)
-.nav_style <- if (exists("navbar_options", asNamespace("bslib"))) list(navbar_options = bslib::navbar_options(bg = "#3d5a40", theme = "dark")) else
-  list(bg = "#3d5a40", inverse = TRUE)
+.nav_style <- if (exists("navbar_options", asNamespace("bslib"))) list(navbar_options = bslib::navbar_options(bg = SUITE_PALETTE$dietminer[["dark"]], theme = "dark")) else
+  list(bg = SUITE_PALETTE$dietminer[["dark"]], inverse = TRUE)
 SHOW_COLS <- c("rec_id", "status", "severity", "flags", "predator_as_written", "predator_code", "prey_as_written", "prey_english", "prey_scientific",
                "prey_code", "prey_match", "is_subtotal", "weight", "number", "frequency", "iri", "volume", "sia_mean", "presence", "predator_number",
                "page", "table", "confidence", "found_on_page", "verdict", "verdict_note", "curator_note")
 EDITABLE <- c("predator_code", "prey_scientific", "prey_code", "weight", "number", "frequency", "iri", "volume", "sia_mean", "presence", "predator_number", "page", "curator_note")
 
 ui <- do.call(bslib::page_navbar, c(.nav_style, list(
-  title = "DietMiner", id = "nav", fillable = FALSE,
-  header = tags$head(tags$style(HTML("
+  title = suite_brand("dietminer"), window_title = "DietMiner", id = "nav", fillable = FALSE, theme = suite_theme("dietminer"),
+  header = tagList(suite_page_parts("dietminer", .root, "Diets of marine organisms from the scientific and grey literature, into the trophic database"), tags$head(tags$style(HTML("
     .dm-page img{max-width:100%;border:1px solid #ccc} .dataTables_wrapper{font-size:12.5px}
     .dm-ev{font-family:monospace;background:#f6f6f2;padding:6px;border-radius:4px;white-space:pre-wrap}
-    .sev-error{background:#f8d7da!important} .sev-warn{background:#fff3cd!important}"))),
+    .sev-error{background:#f8d7da!important} .sev-warn{background:#fff3cd!important}")))),
 
-  bslib::nav_panel("1 Find",
+  bslib::nav_panel(suite_tab("1", "Find"), value = "1 Find",
     bslib::layout_columns(col_widths = c(5, 7),
-      .card("Search",
+      .card("Search", step = "1", icon = "\U0001f50e",
         .help("Searches bibliographic indexes for papers, theses and reports with diet data. Words of one box are joined with OR, the boxes with AND."),
         textInput("s_pred", "Predators (scientific and common names, any language; comma separated; empty = any)", width = "100%",
                   placeholder = "e.g. Merluccius merluccius, hake, merluza, nasello, merlu"),
@@ -79,7 +81,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         fileInput("s_file", NULL, accept = c(".csv", ".txt", ".ris", ".bib"), buttonLabel = "Export file", width = "100%"),
         textAreaInput("s_dois", "DOIs (one per line)", rows = 3, width = "100%"),
         actionButton("s_import", "Look them up")),
-      .card("Results", uiOutput("s_info"),
+      .card("Results", step = "1", icon = "\U0001f4da", uiOutput("s_info"),
         fluidRow(column(12,
           actionButton("s_inc", "Include selected"), actionButton("s_exc", "Exclude selected", class = "ms-1"),
           actionButton("s_add", "Add open-access PDFs of selected to the library", class = "btn-primary ms-1"),
@@ -87,21 +89,21 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         selectInput("s_show", NULL, c("To screen" = "new", "Included" = "include", "Excluded" = "exclude", "All" = "all"), width = "220px"),
         DT::DTOutput("s_tbl"), uiOutput("s_abs")))),
 
-  bslib::nav_panel("2 Sources",
+  bslib::nav_panel(suite_tab("2", "Sources"), value = "2 Sources",
     bslib::layout_columns(col_widths = c(5, 7),
-      .card("Metaweb template",
+      .card("Metaweb template", step = "2", icon = "\U0001f5c2\ufe0f",
         .help("The group's metaweb file (data_entry_metaweb.xlsx, even an empty copy): DietMiner takes the DATA_ENTRY columns, the taxonomic codes, the non-taxonomic groups and the regions from it."),
         textInput("tpl_path", "Path to the template (.xlsx)", value = .settings()$template %||% "", width = "100%"),
         fileInput("tpl_up", NULL, accept = ".xlsx", buttonLabel = "or upload it", width = "100%"),
         uiOutput("tpl_info"),
         textInput("person", "Person adding data", value = .settings()$person %||% "", width = "100%")),
-      .card("Library",
+      .card("Library", step = "2", icon = "\U0001f4c1",
         .help("Each source has its own folder in ", tags$code(LIB_DIR), " with the PDF, every answer of the model (raw/*.json) and the records as you leave them."),
         fileInput("pdf_up", "Add PDF(s)", multiple = TRUE, accept = ".pdf", width = "100%"),
         DT::DTOutput("lib_tbl"),
         fluidRow(column(6, actionButton("open_src", "Open the selected source", class = "btn-primary mt-2")),
                  column(6, tags$div(class = "mt-2", textOutput("cur_src", inline = TRUE)))))),
-    .card("Reference of the open source",
+    .card("Reference of the open source", step = "2", icon = "\U0001f3f7\ufe0f",
       fluidRow(column(8, textAreaInput("m_reference", "Reference (full citation)", rows = 2, width = "100%")),
                column(2, numericInput("m_year", "Year of publication", NA, width = "100%")),
                column(2, textInput("m_url", "DOI or URL", width = "100%"))),
@@ -111,9 +113,9 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       .help("Filled from the source after the extraction when empty; the regions are the template's lists (Region tab)."),
       actionButton("save_meta", "Save"))),
 
-  bslib::nav_panel("3 Extract",
+  bslib::nav_panel(suite_tab("3", "Extract"), value = "3 Extract",
     bslib::layout_columns(col_widths = c(5, 7),
-      .card("Engine",
+      .card("Engine", step = "3", icon = "\U0001f916",
         radioButtons("engine", NULL, c("Claude API" = "claude", "Local model (Ollama)" = "ollama"), inline = TRUE),
         conditionalPanel("input.engine == 'claude'",
           selectInput("cl_model", "Model", DM_CLAUDE_MODELS, width = "100%"),
@@ -130,11 +132,11 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
                       placeholder = "e.g. Table 2 gives %W per size class; prey names in Catalan"),
         actionButton("go", "Extract", class = "btn-success"), actionButton("verify", "Second reading", class = "ms-2"),
         .help(class = "mt-2", "Second reading: the model checks each record against its page and says agree / wrong / unsure (column verdict).")),
-      .card("Extraction log", tableOutput("log_tbl"), uiOutput("study_box")))),
+      .card("Extraction log", step = "3", icon = "\U0001f9fe", tableOutput("log_tbl"), uiOutput("study_box")))),
 
-  bslib::nav_panel("4 Validate",
+  bslib::nav_panel(suite_tab("4", "Validate"), value = "4 Validate",
     bslib::layout_columns(col_widths = c(12),
-      .card("Checks", uiOutput("val_summary"),
+      .card("Checks", step = "4", icon = "\u2705", uiOutput("val_summary"),
         fluidRow(column(3, selectInput("f_sev", "Show", c("All" = "all", "Errors" = "error", "Warnings" = "warn", "OK" = "ok", "Pending" = "pending"), width = "100%")),
                  column(9, tags$div(class = "mt-4",
                    actionButton("acc", "Accept selected"), actionButton("rej", "Reject selected", class = "ms-1"),
@@ -143,14 +145,20 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         .help("Click a row to see its page and evidence. Double-click a cell to edit (codes, values, page, note); an edited code is kept as the curator's. Errors must be fixed or the record rejected before export."),
         DT::DTOutput("rec_tbl"))),
     bslib::layout_columns(col_widths = c(6, 6),
-      .card("Page of the selected record", uiOutput("ev_box"), uiOutput("page_img")),
-      .card("Diets: sum of each table (subtotal rows left out)", plotOutput("sum_plot", height = "420px"),
+      .card("Page of the selected record", step = "4", icon = "\U0001f4c4", uiOutput("ev_box"), uiOutput("page_img")),
+      .card("Diets: sum of each table (subtotal rows left out)", step = "4", icon = "\U0001f4ca", plotOutput("sum_plot", height = "420px"),
         .help("Each bar is one diet (predator subgroup x table); %W, %N and %IRI should reach about 100 when the table is complete."),
         textInput("code_q", "Find a code in the template", placeholder = "e.g. Merluccius, Nephrops, detritus", width = "100%"),
-        tableOutput("code_hits")))),
+        tableOutput("code_hits"))),
+    .card("Compare with the answer key", step = "4", icon = "\U0001f3af",
+      .help("Test DietMiner on a source whose records are already known: load its answer key (a table in the DATA_ENTRY columns with a Reference column; try apps/DietMiner/example: example_diet_paper.pdf and example_answer_key.xlsx) and pick the same reference. Records are paired on predator and prey codes (then prey genus) and the closest value."),
+      fluidRow(column(4, fileInput("bm_file", NULL, accept = c(".xlsx", ".csv"), buttonLabel = "Answer key", width = "100%")),
+               column(5, selectInput("bm_ref", NULL, choices = character(0), width = "100%")),
+               column(3, checkboxInput("bm_acc", "Accepted records only", FALSE), actionButton("bm_go", "Compare", class = "btn-primary"))),
+      fluidRow(column(4, uiOutput("bm_sum")), column(8, DT::DTOutput("bm_det"), downloadButton("bm_dl", "Comparison (.csv)", class = "mt-2"))))),
 
-  bslib::nav_panel("5 Export",
-    .card("Records to export",
+  bslib::nav_panel(suite_tab("5", "Export"), value = "5 Export",
+    .card("Records to export", step = "5", icon = "\U0001f4e4",
       fluidRow(column(4, checkboxGroupInput("x_status", "Status", c("accepted", "pending"), selected = "accepted")),
                column(4, checkboxInput("x_sub", "Leave out subtotal rows", TRUE), checkboxInput("x_err", "Leave out records with errors", TRUE)),
                column(4, textInput("curator", "Person correcting data", width = "100%"))),
@@ -160,7 +168,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       .help(class = "mt-2", "The workbook has the template's DATA_ENTRY columns in their order, New_taxonomic_codes (names not in the template, with proposed codes to check in WoRMS), the Reference_list row and the extraction log. Paste the rows into the group's file or read them with dietcalcR. CSV: separator ';', decimal ','."),
       DT::DTOutput("x_prev"))),
 
-  bslib::nav_panel("About", .card("How DietMiner works",
+  bslib::nav_panel("About", .card("How DietMiner works", icon = "\u2139\ufe0f",
     tags$ol(
       tags$li("New sources come from bibliographic indexes (OpenAlex, Crossref, Semantic Scholar, Scopus with a key) or from DOIs and exports of Google Scholar, Scopus or Web of Science; retracted works are left out and each work shows if it is a peer-reviewed journal paper, in DOAJ, cited, and already in the database."),
       tags$li("A source is read in chunks of pages. The model returns the study (reference, method, years, place) and one record per predator subgroup x prey x table, with the names as printed, their English and scientific names, the values as printed, the page, the table and the row copied verbatim."),
@@ -357,7 +365,7 @@ server <- function(input, output, session) {
                    sum(r$status == "pending"), sum(r$prey_match %in% c("name", "old name", "genus", "curator")), sum(r$prey_match %in% "group"),
                    sum(r$prey_match %in% "new"), sum(is.na(r$prey_code)))) })
   output$rec_tbl <- DT::renderDT({
-    v <- view(); ed <- which(names(v) %in% EDITABLE) - 1
+    v <- view(); if (!nrow(v)) return(NULL); ed <- which(names(v) %in% EDITABLE) - 1
     DT::datatable(v, rownames = FALSE, selection = "multiple", editable = list(target = "cell", disable = list(columns = setdiff(seq_along(v) - 1, ed))),
                   options = list(pageLength = 25, scrollX = TRUE, dom = "ftip", columnDefs = list(list(width = "260px", targets = which(names(v) == "flags") - 1)))) |>
       DT::formatStyle("severity", target = "row", backgroundColor = DT::styleEqual(c("error", "warn"), c("#f8d7da", "#fff3cd")))
@@ -397,6 +405,7 @@ server <- function(input, output, session) {
     tags$div(class = "dm-page", tags$img(src = paste0("data:image/png;base64,", base64enc::base64encode(f)))) })
   output$sum_plot <- renderPlot({ r <- recs(); if (!nrow(r)) return(NULL)
     r <- copy(r)[!is_subtotal %in% TRUE]
+    for (v in c("weight", "number", "iri")) if (!v %in% names(r)) set(r, j = v, value = NA_real_)
     for (v in c("weight", "number", "iri")) set(r, i = which(r[[v]] < 0 | r[[v]] > 100), j = v, value = NA_real_)   # misread values left out, as in the checks
     r[, diet := substr(gsub("\\|(NA\\|)+", "|", gsub("\\|NA$", "", diet_key)), 1, 70)]
     s <- melt(r[, .(weight = sum(weight, na.rm = TRUE) * NA^all(is.na(weight)), number = sum(number, na.rm = TRUE) * NA^all(is.na(number)),
@@ -409,6 +418,34 @@ server <- function(input, output, session) {
     a <- r$taxa[grepl(q, n_valid, fixed = TRUE) | grepl(q, n_old, fixed = TRUE), .(code = Valid_code, name = valid_name, family = Family)][1:min(.N, 12)]
     g <- if (nrow(r$groups)) r$groups[grepl(q, tolower(paste(Group_name, Description.and.examples)), fixed = FALSE), .(code = Group_code, name = Group_name, family = "group")] else NULL
     rbind(a, g, fill = TRUE) })
+  ## --- answer key comparison ---
+  bm_key <- reactive({ req(input$bm_file); f <- input$bm_file$datapath
+    k <- if (grepl("\\.xlsx$", input$bm_file$name, ignore.case = TRUE)) { sh <- readxl::excel_sheets(f); readxl::read_excel(f, if ("answer_key" %in% sh) "answer_key" else sh[1]) }
+         else fread(f, sep = "auto", dec = "auto")
+    as.data.table(k) })
+  observe({ k <- bm_key(); lab <- if ("test_id" %in% names(k)) paste(k$test_id, substr(k$Reference, 1, 90)) else substr(k$Reference, 1, 100)
+    ch <- sort(unique(lab)); updateSelectInput(session, "bm_ref", choices = ch, selected = rv$state$meta$bm_ref %||% ch[1]) })
+  bm_out <- reactiveVal(NULL)
+  bm_res <- function() { x <- bm_out(); req(x); x }
+  observeEvent(input$bm_go, { tryCatch(bm_out(.bm_run()), error = function(e) showNotification(conditionMessage(e), type = "warning", duration = 8)) })
+  .bm_run <- function() {
+    k <- bm_key(); lab <- if ("test_id" %in% names(k)) paste(k$test_id, substr(k$Reference, 1, 90)) else substr(k$Reference, 1, 100)
+    k <- k[lab == input$bm_ref]; r <- recs()
+    if (!nrow(r)) stop("No records in the open source: extract it first.")
+    if (!nrow(k)) stop("No records of this reference in the answer key.")
+    if (isTRUE(input$bm_acc)) r <- r[status == "accepted"]
+    r <- r[!is_subtotal %in% TRUE]
+    s <- rv$state; s$meta$bm_ref <- input$bm_ref; rv$state <- s; dm_save(rv$dir, s)
+    dm_benchmark(.de(r, rv$state$study, .meta()), k) }
+  output$bm_sum <- renderUI({ x <- bm_res()$summary
+    tags$table(class = "table table-sm table-striped", style = "font-size:.9rem",
+      tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(
+        tags$td(style = if (!startsWith(x$measure[i], " ")) "font-weight:600" else "padding-left:1.4rem", trimws(x$measure[i])),
+        tags$td(style = "text-align:right;font-weight:600", x$value[i]))))) })
+  output$bm_det <- DT::renderDT(DT::datatable(bm_res()$detail, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE, dom = "ftip")) |>
+    DT::formatStyle("match", target = "row", backgroundColor = DT::styleEqual(c("missed", "extra (not in key)", "found (prey genus)"), c("#f8d7da", "#fff3cd", "#e8f1fb"))))
+  output$bm_dl <- downloadHandler(function() paste0("DietMiner_vs_answer_key_", format(Sys.Date(), "%Y%m%d"), ".csv"),
+    function(file) fwrite(bm_res()$detail, file, sep = ";", dec = ","))
   ## --- export ---
   .x_rows <- function(r) { if (!nrow(r)) return(r)
     r <- r[status %in% input$x_status]; if (isTRUE(input$x_sub)) r <- r[!is_subtotal %in% TRUE]; if (isTRUE(input$x_err)) r <- r[severity != "error"]; r }

@@ -663,3 +663,66 @@ dm_download_pdf <- function(url, lib, meta) {
   if (!ok) { unlink(d, recursive = TRUE); stop("not a PDF at ", url, " (the publisher may need a login: open the link and download it)") }
   dm_save(d, list(meta = meta, study = list(), records = data.table(), log = data.table())); id
 }
+
+## =================================================================
+## Comparison with an answer key (curated records of the same source)
+## =================================================================
+## mine, key: tables in the DATA_ENTRY columns (DietMiner's export and the
+## answer key, e.g. example/example_answer_key.xlsx). Records are paired on predator and prey
+## code (exact), then on predator code and prey genus (the first part of
+## the code: Merl_mer -> Merl), and within a pair by the closest value.
+## The value compared is the key's metric (WEIGHT, VOLUME, FREQUENCY or
+## both_prey, the first given); isotope studies (Method 1) keep their
+## proportions as % in the key, compared with DietMiner's SIA x 100.
+.dm_val <- function(x, cols) { for (k in cols) if (k %in% names(x)) { v <- suppressWarnings(as.numeric(x[[k]])); if (!is.na(v)) return(list(v = v, m = k)) }; list(v = NA_real_, m = NA_character_) }
+dm_benchmark <- function(mine, key) {
+  mine <- as.data.table(mine); key <- as.data.table(key)
+  bp <- function(d) names(d)[trimws(names(d)) == "both_prey"][1]
+  kcols <- c("WEIGHT", "VOLUME", "FREQUENCY", bp(key))
+  key[, kid := .I]; mine[, mid := .I]
+  kv <- lapply(seq_len(nrow(key)), function(i) .dm_val(key[i], kcols))
+  key[, `:=`(k_value = vapply(kv, `[[`, 1, "v"), k_metric = vapply(kv, function(z) z$m %||% NA_character_, ""))]
+  key[, k_metric := sub("^ ", "", k_metric)]
+  mval <- function(i, metric, method) {
+    r <- mine[i]
+    if (!is.na(metric) && metric %in% names(r)) { v <- suppressWarnings(as.numeric(r[[metric]])); if (!is.na(v)) return(v) }
+    if (identical(as.character(method), "1")) { s <- suppressWarnings(as.numeric(r$Mean_SIA_MixedModels)); if (!is.na(s)) return(if (s <= 1) s * 100 else s) }
+    .dm_val(r, c("WEIGHT", "VOLUME", "FREQUENCY", "NUMBER", "IRI"))$v
+  }
+  gen <- function(code) sub("_.*$", "", code)
+  key[, `:=`(m_id = NA_integer_, match = "missed", m_value = NA_real_)]
+  used <- integer(0)
+  for (level in c("code", "genus")) {
+    for (i in which(key$match == "missed")) {
+      cand <- setdiff(if (level == "code") mine[Code_predator == key$Code_predator[i] & Code_prey == key$Code_prey[i], mid]
+                      else mine[Code_predator == key$Code_predator[i] & gen(Code_prey) == gen(key$Code_prey[i]), mid], used)
+      if (!length(cand)) next
+      vals <- vapply(cand, function(j) mval(j, key$k_metric[i], key$Method[i]), 0)
+      j <- cand[which.min(ifelse(is.na(vals) | is.na(key$k_value[i]), Inf, abs(vals - key$k_value[i])))]
+      if (!length(j)) j <- cand[1]
+      used <- c(used, j)
+      set(key, i, c("m_id", "match", "m_value"), list(j, if (level == "code") "found" else "found (prey genus)", mval(j, key$k_metric[i], key$Method[i])))
+    }
+  }
+  key[, diff := m_value - k_value]
+  extra <- mine[!mid %in% used]
+  pred_missing <- setdiff(unique(key$Code_predator), unique(mine$Code_predator))
+  d <- key[!is.na(diff)]
+  summary <- data.table(
+    measure = c("Records in the answer key", "  found (same codes)", "  found (prey genus only)", "  missed",
+                "Records read by DietMiner", "  in the answer key", "  not in the key (extra)",
+                "Values compared", "  median difference (points)", "  within 1 point", "  within 5 points",
+                "Predators of the key not read"),
+    value = c(nrow(key), sum(key$match == "found"), sum(key$match == "found (prey genus)"), sum(key$match == "missed"),
+              nrow(mine), length(used), nrow(extra),
+              nrow(d), if (nrow(d)) round(stats::median(abs(d$diff)), 2) else NA, if (nrow(d)) sprintf("%.0f%%", 100 * mean(abs(d$diff) <= 1)) else NA,
+              if (nrow(d)) sprintf("%.0f%%", 100 * mean(abs(d$diff) <= 5)) else NA, if (length(pred_missing)) paste(pred_missing, collapse = ", ") else "none"))
+  summary[, value := as.character(value)]
+  ev <- vapply(seq_len(nrow(extra)), function(i) .dm_val(extra[i], c("WEIGHT", "VOLUME", "FREQUENCY", "NUMBER", "IRI", "Mean_SIA_MixedModels"))$v, 0)
+  detail <- rbind(
+    key[, .(match, Code_predator, Code_prey, metric = k_metric, key_value = k_value, dietminer_value = m_value, diff = round(diff, 2),
+            dietminer_prey = if (!all(is.na(m_id))) mine$Code_prey[m_id] else NA_character_)],
+    if (nrow(extra)) extra[, .(match = "extra (not in key)", Code_predator, Code_prey, metric = NA_character_, key_value = NA_real_,
+              dietminer_value = ev, diff = NA_real_, dietminer_prey = Code_prey)], fill = TRUE)
+  list(summary = summary, detail = detail)
+}

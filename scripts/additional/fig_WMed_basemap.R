@@ -438,7 +438,8 @@ p <- ggplot() +
   
   coord_sf(
     xlim = c(bbox["xmin"] - pad, bbox["xmax"] + pad),
-    ylim = c(bbox["ymin"] - pad, bbox["ymax"] + pad)
+    ylim = c(bbox["ymin"] - pad, bbox["ymax"] + pad),
+    expand = FALSE              # no blank strip between the map and the panel border
   ) +
   
   geom_label(data = westmed_sf, aes(x = label_x, y = label_y, label = F_GSA_LIB),
