@@ -53,7 +53,13 @@ DM_SIA <- c("sia_mean", "sia_sd", "sia_ci_min", "sia_ci_max")
 }
 
 ## --- Template --------------------------------------------------------------
+## The template is either the group's diet database (Access .accdb/.mdb, or
+## a folder with its tables exported as CSV: Species_data, Region,
+## Diet_method, Collecting_data_codes, Diets_data) or the metaweb Excel
+## template (data_entry_metaweb.xlsx). Read on this computer only; nothing
+## of it is written outside the DietMiner library.
 dm_read_template <- function(path) {
+  if (dir.exists(path) || grepl("\\.(accdb|mdb)$", path, ignore.case = TRUE)) return(dm_read_database(path))
   sh <- readxl::excel_sheets(path)
   cols <- if ("DATA_ENTRY" %in% sh) names(readxl::read_excel(path, "DATA_ENTRY", n_max = 0, .name_repair = "minimal")) else DM_COLUMNS
   taxa <- if ("Taxonomic_codes" %in% sh) as.data.table(readxl::read_excel(path, "Taxonomic_codes", col_types = "text")) else data.table()
@@ -67,7 +73,54 @@ dm_read_template <- function(path) {
   if (nrow(ng) && "Group_code" %in% names(ng)) ng[is.na(Group_code) & grepl("_grp$", Group_name), `:=`(Group_code = Group_name)]
   reg <- if ("Region" %in% sh) as.data.table(readxl::read_excel(path, "Region", col_types = "text")) else data.table()
   if (nrow(taxa)) taxa[, `:=`(n_valid = .dm_norm(valid_name), n_old = .dm_norm(Old_name))]
-  list(path = path, columns = cols, taxa = taxa, groups = ng, regions = reg)
+  list(path = path, format = "metaweb", columns = cols, taxa = taxa, groups = ng, regions = reg)
+}
+## mdb-export of the mdbtools (macOS: brew install mdbtools; Linux: apt
+## install mdbtools); on Windows the Access ODBC driver
+.dm_mdb <- function(prog) {
+  p <- Sys.which(prog); if (nzchar(p)) return(unname(p))
+  for (d in c("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin")) if (file.exists(file.path(d, prog))) return(file.path(d, prog))
+  ""
+}
+dm_db_table <- function(path, table) {
+  if (dir.exists(path)) {
+    f <- list.files(path, paste0("^", table, "(_[A-Za-z]+)?\\.csv$"), full.names = TRUE, ignore.case = TRUE)
+    if (!length(f)) return(NULL)
+    return(fread(f[1], colClasses = "character", encoding = "UTF-8"))
+  }
+  ex <- .dm_mdb("mdb-export")
+  if (nzchar(ex)) {
+    out <- suppressWarnings(system2(ex, shQuote(c(path, table), type = if (.Platform$OS.type == "windows") "cmd" else "sh"), stdout = TRUE, stderr = FALSE))
+    if (!length(out) || !is.null(attr(out, "status"))) return(NULL)
+    return(fread(text = paste0(paste(out, collapse = "\n"), "\n"), colClasses = "character", encoding = "UTF-8"))
+  }
+  if (.Platform$OS.type == "windows" && requireNamespace("odbc", quietly = TRUE) && requireNamespace("DBI", quietly = TRUE)) {
+    con <- DBI::dbConnect(odbc::odbc(), .connection_string = paste0("Driver={Microsoft Access Driver (*.mdb, *.accdb)};Dbq=", normalizePath(path), ";"))
+    on.exit(DBI::dbDisconnect(con))
+    if (!table %in% DBI::dbListTables(con)) return(NULL)
+    d <- as.data.table(DBI::dbReadTable(con, table)); for (v in names(d)) set(d, j = v, value = as.character(d[[v]])); return(d)
+  }
+  stop("To read the Access database install mdbtools (macOS: brew install mdbtools; Linux: apt install mdbtools), ",
+       "or on Windows the odbc package and the Microsoft Access driver; or export its tables as CSV to a folder and give the folder.")
+}
+dm_read_database <- function(path) {
+  sp <- dm_db_table(path, "Species_data")
+  if (is.null(sp) || !all(c("Code_species", "Scientific_name") %in% names(sp))) stop("No Species_data table (Code_species, Scientific_name) in ", path)
+  dd <- dm_db_table(path, "Diets_data")
+  cols <- if (!is.null(dd)) names(dd) else c("ID", "Code_predator", "Code_prey", "%_weight_prey", "%_volume_prey", "%_both_prey", "Ocurrence",
+                                               "Data", "Method", "Beginning_year", "End_year", "Region", "Reference")
+  for (v in c("Family", "Common_name")) if (!v %in% names(sp)) set(sp, j = v, value = NA_character_)
+  taxa <- sp[!is.na(Code_species) & nzchar(Code_species), .(Valid_code = Code_species, valid_name = Scientific_name, Old_name = NA_character_,
+                                                            Family, Common_name)]
+  taxa[, `:=`(n_valid = .dm_norm(valid_name), n_old = NA_character_, n_common = .dm_norm(Common_name))]
+  taxa[n_common %in% c("", "na"), n_common := NA_character_]
+  ## non-taxonomic groups: their codes sit in Species_data too (Detr_grp, Fish_grp...)
+  ng <- taxa[grepl("_grp$|_fish$", Valid_code), .(Group_code = Valid_code, Group_name = valid_name, Description.and.examples = valid_name)]
+  rg <- dm_db_table(path, "Region"); me <- dm_db_table(path, "Diet_method"); da <- dm_db_table(path, "Collecting_data_codes")
+  list(path = path, format = "database", columns = cols, taxa = taxa, groups = ng,
+       regions = if (is.null(rg)) data.table() else rg, methods = if (is.null(me)) data.table() else me,
+       stages = if (is.null(da)) data.table() else da,
+       references = if (!is.null(dd) && "Reference" %in% names(dd)) unique(na.omit(dd$Reference)) else character(0))
 }
 
 ## --- Prompt and schema -----------------------------------------------------
@@ -242,11 +295,11 @@ dm_extract <- function(pdf, engine = c("claude", "ollama"), pages = NULL, chunk 
 
 ## --- Codes -------------------------------------------------------------------
 ## Template-style code for a new name: Genu_spe (species), Genu_gns (genus)
-dm_new_code <- function(sci) {
+dm_new_code <- function(sci, genus_suffix = "gns") {
   w <- strsplit(trimws(gsub("[^A-Za-z ]", " ", sci)), " +")[[1]]
   if (!length(w) || !nzchar(w[1])) return(NA_character_)
   g <- paste0(toupper(substr(w[1], 1, 1)), tolower(substr(w[1], 2, 4)))
-  if (length(w) >= 2) paste0(g, "_", tolower(substr(w[2], 1, 3))) else paste0(g, "_gns")
+  if (length(w) >= 2 && !tolower(w[2]) %in% c("sp", "spp")) paste0(g, "_", tolower(substr(w[2], 1, 3))) else paste0(g, "_", genus_suffix)
 }
 ## keyword rules for the non-taxonomic groups (English names)
 DM_GROUP_RULES <- list(
@@ -267,19 +320,26 @@ DM_GROUP_RULES <- list(
 ## one name -> code; match: valid name, old name, genus, group, new (proposed)
 dm_code_one <- function(sci, written = NA, eng = NA, rank = NA, ref) {
   tx <- ref$taxa; nm <- .dm_norm(sci %||% "")
+  hit <- function(n, col, how) {
+    if (is.na(n) || !nzchar(n) || n == "na" || !nrow(tx) || !col %in% names(tx)) return(NULL)
+    k <- which(tx[[col]] == n); if (length(k)) list(code = tx$Valid_code[k[1]], match = how, name = tx$valid_name[k[1]]) }
   if (nzchar(nm) && nrow(tx)) {
-    k <- which(tx$n_valid == nm); if (length(k)) return(list(code = tx$Valid_code[k[1]], match = "name", name = tx$valid_name[k[1]]))
-    k <- which(tx$n_old == nm);   if (length(k)) return(list(code = tx$Valid_code[k[1]], match = "old name", name = tx$valid_name[k[1]]))
+    for (h in list(hit(nm, "n_valid", "name"), hit(nm, "n_old", "old name"))) if (!is.null(h)) return(h)
     g <- strsplit(nm, " ")[[1]][1]
     k <- which(tx$n_valid == g & grepl("_gns$", tx$Valid_code))
     if (length(k) && length(strsplit(nm, " ")[[1]]) == 1) return(list(code = tx$Valid_code[k[1]], match = "genus", name = tx$valid_name[k[1]]))
   }
-  ## higher taxa written alone (family, order...) may sit in valid_name too
+  ## the name as printed or its English name: scientific, old or common name of the codes
+  nn <- c(`name as written` = .dm_norm(written %||% ""), `English name` = .dm_norm(eng %||% ""))
+  for (j in seq_along(nn)) for (col in c("n_valid", "n_old", "n_common")) {
+    h <- hit(nn[[j]], col, if (col == "n_common") "common name" else names(nn)[j]); if (!is.null(h)) return(h) }
   gcode <- if (!is.na(rank) && rank %in% c("group", "material") || !nzchar(nm)) .dm_group(c(eng, written), ref$groups) else NA_character_
   if (!is.na(gcode)) return(list(code = gcode, match = "group", name = gcode))
   if (nzchar(nm)) {
-    ## species not in the codes but its genus is: propose the species code, flag it
-    return(list(code = dm_new_code(sci), match = "new", name = sci))
+    ## a family, order... not in the codes: no code is made up (the curator picks one)
+    if (!is.na(rank) && rank %in% c("family", "order", "class", "phylum")) return(list(code = NA_character_, match = "higher taxon", name = sci))
+    ## species or genus not in the codes: propose a code in the template's style, flagged
+    return(list(code = dm_new_code(sci, if (identical(ref$format, "database")) "spe" else "gns"), match = "new", name = sci))
   }
   gcode <- .dm_group(c(eng, written), ref$groups)
   if (!is.na(gcode)) return(list(code = gcode, match = "group", name = gcode))
@@ -291,11 +351,11 @@ dm_codes <- function(rec, ref) {
     sci <- rec[[paste0(who, "_scientific")]] %||% rep(NA, nrow(rec))
     wr <- rec[[paste0(who, "_as_written")]]
     eng <- if (who == "prey") rec$prey_english else rep(NA, nrow(rec))
-    rk <- if (who == "prey") rec$prey_rank else rep("species", nrow(rec))
+    rk <- if (who == "prey") (rec$prey_rank %||% rep(NA, nrow(rec))) else rep("species", nrow(rec))
     key <- paste(sci, wr, eng, rk, sep = "\r")
     u <- unique(key)
     res <- lapply(u, function(z) { p <- strsplit(z, "\r", fixed = TRUE)[[1]]; p[p == "NA"] <- NA
-      dm_code_one(if (is.na(p[1])) (if (who == "predator") p[2] else NA) else p[1], p[2], p[3], p[4], ref) })
+      dm_code_one(p[1], p[2], p[3], p[4], ref) })
     m <- match(key, u)
     ## keep codes a curator already set
     old_code <- rec[[paste0(who, "_code")]]; old_match <- rec[[paste0(who, "_match")]]
@@ -309,7 +369,7 @@ dm_codes <- function(rec, ref) {
 ## --- Validation --------------------------------------------------------------
 ## Adds: flags (text), severity (ok / warn / error), found_on_page (values of
 ## the record printed on its page, for PDFs with a text layer).
-dm_validate <- function(rec, study = list(), text = NULL, box = c(-6.5, 37, 30, 46.5)) {
+dm_validate <- function(rec, study = list(), text = NULL, box = c(-6.5, 37, 30, 46.5), ref = NULL) {
   if (!nrow(rec)) return(rec)
   for (v in c(DM_PCT, DM_SIA, "sd_number", "predator_number", "samples_number", "min_size_cm", "max_size_cm", "mean_size_cm",
               "beginning_year", "end_year", "latitude", "longitude", "min_depth_m", "max_depth_m", "mean_depth_m", "confidence", "page", "method", "data_stage", "presence"))
@@ -328,6 +388,7 @@ dm_validate <- function(rec, study = list(), text = NULL, box = c(-6.5, 37, 30, 
   add(which(nv == 0), "no diet value", 2L)
   add(which(is.na(rec$prey_code)), "prey without code", 2L)
   add(which(rec$prey_match %in% "new"), "new prey code (not in the template): check the name", 1L)
+  add(which(rec$prey_match %in% "higher taxon"), "prey is a higher taxon that is not in the codes: pick its code", 2L)
   add(which(is.na(rec$predator_code)), "predator without code", 2L)
   add(which(rec$predator_match %in% "new"), "new predator code (not in the template)", 1L)
   add(which(!is.na(rec$predator_number) & (rec$predator_number <= 0 | rec$predator_number != round(rec$predator_number))), "predator_number not a positive whole number", 2L)
@@ -338,14 +399,22 @@ dm_validate <- function(rec, study = list(), text = NULL, box = c(-6.5, 37, 30, 
   add(which(!is.na(rec$latitude) & (rec$latitude < box[3] | rec$latitude > box[4])), "latitude outside the Mediterranean", 1L)
   add(which(!is.na(rec$min_depth_m) & !is.na(rec$max_depth_m) & rec$min_depth_m > rec$max_depth_m), "min depth > max depth", 2L)
   add(which(!is.na(rec$min_size_cm) & !is.na(rec$max_size_cm) & rec$min_size_cm > rec$max_size_cm), "min size > max size", 2L)
-  add(which(!is.na(rec$method) & !rec$method %in% 0:5), "method code not 0-5", 2L)
-  add(which(!is.na(rec$data_stage) & !rec$data_stage %in% 0:4), "life-stage code not 0-4", 2L)
+  ok_m <- if (!is.null(ref) && NROW(ref$methods) && "Code_diet" %in% names(ref$methods)) c(0, as.numeric(ref$methods$Code_diet)) else 0:5
+  ok_d <- if (!is.null(ref) && NROW(ref$stages) && "Code_data" %in% names(ref$stages)) as.numeric(ref$stages$Code_data) else 0:4
+  add(which(!is.na(rec$method) & !rec$method %in% ok_m), paste0("method code not in the template's list (", paste(ok_m, collapse = ", "), ")"), 2L)
+  add(which(!is.na(rec$data_stage) & !rec$data_stage %in% ok_d), paste0("life-stage code not in the template's list (", paste(ok_d, collapse = ", "), ")"), 2L)
+  if (identical(ref$format, "database")) {
+    ## the database table keeps %W, %V, %F (Ocurrence): a record with only %N, %IRI or SIA has no column there
+    only <- rowSums(!is.na(as.matrix(rec[, c("weight", "volume", "frequency"), with = FALSE]))) == 0 & nv > 0
+    add(which(only), "only %N, %IRI, SIA or presence: the database has no column for them (kept in DietMiner_details of the export)", 1L)
+  }
   add(which(!is.na(rec$season) & !grepl("^[1-5](;[1-5])*$", rec$season)), "season not 1-5 or combinations '1;2'", 1L)
   add(which(!is.na(rec$month) & !grepl("^([1-9]|1[0-3])(;([1-9]|1[0-3]))*$", rec$month)), "month not 1-13 or combinations", 1L)
   add(which(!is.na(rec$confidence) & rec$confidence < 0.6), "low confidence of the reading", 1L)
   add(which(rec$evidence %in% "figure"), "read from a figure", 1L)
   ## sums per diet (predator subgroup x table), subtotal rows left out
-  rec[, diet_key := paste(predator_as_written, table, sex, min_size_cm, max_size_cm, season, page, sep = "|")]
+  ## a table running over two pages is one diet; without a table label, the page
+  rec[, diet_key := paste(predator_as_written, ifelse(is.na(table) | !nzchar(table), paste0("page ", page), table), sex, min_size_cm, max_size_cm, season, sep = "|")]
   for (v in c("weight", "number", "iri")) {
     s <- rec[!is_subtotal & !is.na(get(v)) & get(v) >= 0 & get(v) <= 100, .(s = sum(get(v)), n = .N), by = diet_key]   # misread values (out of range) left out
     bad <- s[n >= 3 & (s < 90 | s > 110)]
@@ -416,6 +485,14 @@ dm_data_entry <- function(rec, study = list(), meta = list(), columns = DM_COLUM
   cc <- trimws(paste0(ifelse(nzchar(g("flags") %||% ""), paste0("Checks: ", g("flags"), ". "), ""),
                       ifelse(is.na(g("verdict")), "", paste0("Second reading: ", g("verdict"), ifelse(is.na(g("verdict_note")) | !nzchar(g("verdict_note")), "", paste0(" (", g("verdict_note"), ")")), ". ")),
                       ifelse(is.na(g("curator_note")), "", g("curator_note"))))
+  if ("%_weight_prey" %in% columns) {                 # the group's diet database (Diets_data)
+    v <- list(ID = NA, Code_predator = g("predator_code"), Code_prey = g("prey_code"), `%_weight_prey` = g("weight"), `%_volume_prey` = g("volume"),
+              `%_both_prey` = NA, Ocurrence = g("frequency"), Data = g("data_stage"), Method = g("method", "method"),
+              Beginning_year = g("beginning_year", "beginning_year"), End_year = g("end_year", "end_year"), Region = meta$region_0 %||% NA,
+              Reference = meta$reference %||% study$reference %||% NA)
+    out <- as.data.table(lapply(columns, function(cn) { x <- v[[cn]]; if (is.null(x)) rep(NA, nrow(rec)) else rep_len(x, nrow(rec)) }))
+    setnames(out, columns); return(out)
+  }
   v <- list(
     Code_predator = g("predator_code"), Code_prey = g("prey_code"), predator_number = g("predator_number"), samples_number = g("samples_number"),
     Sex = g("sex"), WEIGHT = g("weight"), NUMBER = g("number"), `SD Number` = g("sd_number"), FREQUENCY = g("frequency"), IRI = g("iri"),
@@ -440,8 +517,21 @@ dm_new_codes <- function(rec) {
              rec[predator_match %in% "new", .(Valid_code = predator_code, valid_name = predator_scientific, written = predator_as_written)])
   unique(a[!is.na(Valid_code)], by = "Valid_code")[, `:=`(Old_name = valid_name, Old_Code_species = Valid_code, WORMS_status = "to check in WoRMS")][]
 }
-dm_export_xlsx <- function(file, de, newc, ref_row, log) {
-  writexl::write_xlsx(list(DATA_ENTRY = de, New_taxonomic_codes = newc, Reference_list = ref_row, DietMiner_log = log), file, format_headers = TRUE)
+dm_export_xlsx <- function(file, de, newc, ref_row, log, details = NULL, sheet = "DATA_ENTRY") {
+  x <- stats::setNames(list(de), sheet)
+  x <- c(x, list(New_taxonomic_codes = newc, Reference_list = ref_row))
+  if (!is.null(details) && nrow(details)) x$DietMiner_details <- details
+  x$DietMiner_log <- log
+  writexl::write_xlsx(x, file, format_headers = TRUE)
+}
+## Every field of the records, row by row with the exported rows (values the
+## database table has no column for, the page, the evidence, the checks)
+dm_details <- function(rec) {
+  keep <- intersect(c("predator_code", "prey_code", "predator_as_written", "prey_as_written", "prey_scientific", "weight", "number", "frequency", "iri",
+                      "volume", "sia_mean", "sia_sd", "presence", "predator_number", "samples_number", "sex", "min_size_cm", "max_size_cm", "size_measure",
+                      "season", "month", "region_specific", "page", "table", "evidence", "confidence", "flags", "verdict", "verdict_note", "curator_note",
+                      "engine", "model"), names(rec))
+  rec[, keep, with = FALSE]
 }
 
 ## --- Library: one folder per source ------------------------------------------
@@ -648,6 +738,8 @@ dm_merge_results <- function(res, predators = character(0), known_dois = charact
 }
 ## Titles of the references already in the database (template Reference_list)
 dm_known_references <- function(template_path) {
+  if (dir.exists(template_path) || grepl("\\.(accdb|mdb)$", template_path, ignore.case = TRUE))
+    return(tryCatch({ d <- dm_db_table(template_path, "Diets_data"); if (is.null(d)) character(0) else unique(na.omit(d$Reference)) }, error = function(e) character(0)))
   sh <- tryCatch(readxl::excel_sheets(template_path), error = function(e) character(0))
   if (!"Reference_list" %in% sh) return(character(0))
   r <- readxl::read_excel(template_path, "Reference_list", col_types = "text")

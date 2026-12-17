@@ -91,10 +91,13 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
 
   bslib::nav_panel(suite_tab("2", "Sources"), value = "2 Sources",
     bslib::layout_columns(col_widths = c(5, 7),
-      .card("Metaweb template", step = "2", icon = "\U0001f5c2\ufe0f",
-        .help("The group's metaweb file (data_entry_metaweb.xlsx, even an empty copy): DietMiner takes the DATA_ENTRY columns, the taxonomic codes, the non-taxonomic groups and the regions from it."),
-        textInput("tpl_path", "Path to the template (.xlsx)", value = .settings()$template %||% "", width = "100%"),
-        fileInput("tpl_up", NULL, accept = ".xlsx", buttonLabel = "or upload it", width = "100%"),
+      .card("Template", step = "2", icon = "\U0001f5c2\ufe0f",
+        .help("The group's diet database: the Access file (.accdb / .mdb; needs mdbtools on macOS and Linux, the Access driver on Windows) or a folder with its tables exported as CSV ",
+              "(Species_data, Region, Diet_method, Collecting_data_codes, Diets_data). DietMiner takes the species codes, regions, method and life-stage codes, ",
+              "the columns of Diets_data and the references already in it. The metaweb Excel template (data_entry_metaweb.xlsx) also works. ",
+              "The database is read on this computer only."),
+        textInput("tpl_path", "Path to the database (.accdb), its CSV folder, or the metaweb .xlsx", value = .settings()$template %||% "", width = "100%"),
+        fileInput("tpl_up", NULL, accept = c(".accdb", ".mdb", ".xlsx"), buttonLabel = "or upload it", width = "100%"),
         uiOutput("tpl_info"),
         textInput("person", "Person adding data", value = .settings()$person %||% "", width = "100%")),
       .card("Library", step = "2", icon = "\U0001f4c1",
@@ -107,10 +110,10 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       fluidRow(column(8, textAreaInput("m_reference", "Reference (full citation)", rows = 2, width = "100%")),
                column(2, numericInput("m_year", "Year of publication", NA, width = "100%")),
                column(2, textInput("m_url", "DOI or URL", width = "100%"))),
-      fluidRow(column(4, selectInput("m_r0", "Region_0", choices = "", width = "100%")),
+      fluidRow(column(4, selectInput("m_r0", "Region", choices = "", width = "100%")),
                column(4, selectInput("m_r1", "Region_1 (Notarbartolo)", choices = "", width = "100%")),
                column(4, selectInput("m_r2", "Region_2 (MSFD)", choices = "", width = "100%"))),
-      .help("Filled from the source after the extraction when empty; the regions are the template's lists (Region tab)."),
+      .help("Reference, year and DOI are filled from the source after the extraction when empty. Pick the region from the template's list."),
       actionButton("save_meta", "Save"))),
 
   bslib::nav_panel(suite_tab("3", "Extract"), value = "3 Extract",
@@ -140,7 +143,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         fluidRow(column(3, selectInput("f_sev", "Show", c("All" = "all", "Errors" = "error", "Warnings" = "warn", "OK" = "ok", "Pending" = "pending"), width = "100%")),
                  column(9, tags$div(class = "mt-4",
                    actionButton("acc", "Accept selected"), actionButton("rej", "Reject selected", class = "ms-1"),
-                   actionButton("acc_ok", "Accept all without errors", class = "ms-1"), actionButton("reval", "Check again", class = "ms-1"),
+                   actionButton("acc_ok", "Accept all without errors (not subtotals)", class = "ms-1"), actionButton("reval", "Check again", class = "ms-1"),
                    actionButton("undo", "Back to pending", class = "ms-1")))),
         .help("Click a row to see its page and evidence. Double-click a cell to edit (codes, values, page, note); an edited code is kept as the curator's. Errors must be fixed or the record rejected before export."),
         DT::DTOutput("rec_tbl"))),
@@ -165,7 +168,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       uiOutput("x_info"),
       downloadButton("dl_xlsx", "DATA_ENTRY workbook (.xlsx)"), downloadButton("dl_csv", "DATA_ENTRY rows (.csv)", class = "ms-1"),
       downloadButton("dl_all", "All sources: accepted records (.xlsx)", class = "ms-1"),
-      .help(class = "mt-2", "The workbook has the template's DATA_ENTRY columns in their order, New_taxonomic_codes (names not in the template, with proposed codes to check in WoRMS), the Reference_list row and the extraction log. Paste the rows into the group's file or read them with dietcalcR. CSV: separator ';', decimal ','."),
+      .help(class = "mt-2", "The workbook has the rows in the template's columns and order (Diets_data of the diet database, or DATA_ENTRY of the metaweb template), New_taxonomic_codes (names not in the template, with proposed codes to check in WoRMS), the Reference_list row, DietMiner_details (every field of each row, also %N, %IRI, page and evidence, which Diets_data has no column for) and the extraction log. CSV: separator ';', decimal ','."),
       DT::DTOutput("x_prev"))),
 
   bslib::nav_panel("About", .card("How DietMiner works", icon = "\u2139\ufe0f",
@@ -191,7 +194,7 @@ server <- function(input, output, session) {
   .known <- function() {
     m <- lapply(list.dirs(LIB_DIR, recursive = FALSE), function(d) dm_load(d)$meta)
     list(dois = unlist(lapply(m, function(x) x$doi %||% NA)), titles = c(unlist(lapply(m, function(x) x$title %||% x$reference %||% NA)),
-         if (nzchar(input$tpl_path) && file.exists(input$tpl_path)) dm_known_references(input$tpl_path) else character(0)))
+         if (!is.null(rv$ref$references)) rv$ref$references else if (nzchar(input$tpl_path) && file.exists(input$tpl_path)) dm_known_references(input$tpl_path) else character(0)))
   }
   .finish <- function(res) {
     k <- .known(); x <- dm_merge_results(res, .terms(input$s_pred), k$dois, k$titles)
@@ -269,17 +272,27 @@ server <- function(input, output, session) {
     function(file) { x <- copy(sview()); fwrite(x, file, sep = ";", dec = ",") })
   ## --- template ---
   observe({
-    p <- input$tpl_path; if (!nzchar(p) || !file.exists(p)) return()
+    p <- path.expand(input$tpl_path); if (!nzchar(p) || !file.exists(p)) return()
     r <- tryCatch(dm_read_template(p), error = function(e) { showNotification(conditionMessage(e), type = "error"); NULL })
     if (is.null(r)) return(); rv$ref <- r; .save_settings(template = p)
     rg <- r$regions
-    if (nrow(rg)) { updateSelectInput(session, "m_r0", choices = c("", unique(na.omit(rg$Region_0))))
-      updateSelectInput(session, "m_r1", choices = c("", unique(na.omit(rg$Region_1)))); updateSelectInput(session, "m_r2", choices = c("", unique(na.omit(rg$Region_2)))) }
+    if (identical(r$format, "database")) {
+      if (nrow(rg) && all(c("Code_region", "Region") %in% names(rg)))
+        updateSelectInput(session, "m_r0", "Region (database code)", choices = c("", stats::setNames(rg$Code_region, paste0(rg$Region, " (", rg$Code_region, ")"))),
+                          selected = rv$state$meta$region_0 %||% "")
+      for (k in c("m_r1", "m_r2")) updateSelectInput(session, k, "Not used by the database", choices = c("-" = ""))
+    } else if (nrow(rg)) { updateSelectInput(session, "m_r0", "Region_0", choices = c("", unique(na.omit(rg$Region_0))))
+      updateSelectInput(session, "m_r1", "Region_1 (Notarbartolo)", choices = c("", unique(na.omit(rg$Region_1))))
+      updateSelectInput(session, "m_r2", "Region_2 (MSFD)", choices = c("", unique(na.omit(rg$Region_2)))) }
   })
-  observeEvent(input$tpl_up, { f <- file.path(LIB_DIR, "metaweb_template.xlsx"); file.copy(input$tpl_up$datapath, f, overwrite = TRUE); updateTextInput(session, "tpl_path", value = f) })
+  observeEvent(input$tpl_up, { f <- file.path(LIB_DIR, paste0("template.", tolower(tools::file_ext(input$tpl_up$name)))); file.copy(input$tpl_up$datapath, f, overwrite = TRUE); updateTextInput(session, "tpl_path", value = f) })
   observeEvent(input$person, .save_settings(person = input$person), ignoreInit = TRUE)
   output$tpl_info <- renderUI({ r <- rv$ref; if (is.null(r)) return(.help("No template yet: records can be extracted, but codes and regions need it."))
-    .help(sprintf("%d DATA_ENTRY columns, %s taxonomic codes, %s non-taxonomic groups, %s regions.", length(r$columns),
+    if (identical(r$format, "database"))
+      .help(sprintf("Diet database: %d Diets_data columns, %s species codes (%s with a common name), %s non-taxonomic groups, %s regions, %d methods, %d life stages, %s references already in it.",
+                    length(r$columns), format(nrow(r$taxa), big.mark = ","), format(sum(!is.na(r$taxa$n_common)), big.mark = ","), nrow(r$groups), nrow(r$regions),
+                    NROW(r$methods), NROW(r$stages), format(length(r$references), big.mark = ",")))
+    else .help(sprintf("Metaweb template: %d DATA_ENTRY columns, %s taxonomic codes, %s non-taxonomic groups, %s regions.", length(r$columns),
                   format(nrow(r$taxa), big.mark = ","), nrow(r$groups), nrow(r$regions))) })
   ## --- library ---
   lib <- reactive({ rv$tick; dm_library(LIB_DIR) })
@@ -328,12 +341,13 @@ server <- function(input, output, session) {
       old <- s$records %||% data.table()
       ## records of pages read again replace the old ones of those pages
       if (nrow(old)) old <- old[!as.integer(page) %in% pg]
-      r <- res$records; if (nrow(old)) r[, rec_id := sprintf("r%04d", nrow(old) + seq_len(.N))]
+      ## new ids after the highest id left (ids of records kept never repeat)
+      r <- res$records; if (nrow(old)) r[, rec_id := sprintf("r%04d", max(as.integer(sub("^r", "", old$rec_id)), 0L, na.rm = TRUE) + seq_len(.N))]
       r <- if (!is.null(rv$ref)) dm_codes(r, rv$ref) else r[, `:=`(prey_code = NA_character_, prey_match = "none", predator_code = NA_character_, predator_match = "none")]
       s$records <- rbind(old, r, fill = TRUE)
     }
     s$study <- modifyList(res$study, s$study %||% list())
-    s$records <- dm_validate(s$records, s$study, .text())
+    s$records <- dm_validate(s$records, s$study, .text(), ref = rv$ref)
     rv$state <- s
     if (!nzchar(input$m_reference) && !is.null(s$study$reference)) updateTextAreaInput(session, "m_reference", value = s$study$reference)
     if (is.na(input$m_year) && !is.null(s$study$year_publication)) updateNumericInput(session, "m_year", value = s$study$year_publication)
@@ -362,7 +376,7 @@ server <- function(input, output, session) {
   output$val_summary <- renderUI({ r <- recs(); if (!nrow(r)) return(.help("No records: open a source and extract it."))
     tags$p(sprintf("%d records: %d errors, %d warnings, %d ok | %d accepted, %d rejected, %d pending | prey codes: %d from the template, %d groups, %d new, %d missing",
                    nrow(r), sum(r$severity == "error"), sum(r$severity == "warn"), sum(r$severity == "ok"), sum(r$status == "accepted"), sum(r$status == "rejected"),
-                   sum(r$status == "pending"), sum(r$prey_match %in% c("name", "old name", "genus", "curator")), sum(r$prey_match %in% "group"),
+                   sum(r$status == "pending"), sum(r$prey_match %in% c("name", "old name", "genus", "common name", "name as written", "English name", "curator")), sum(r$prey_match %in% "group"),
                    sum(r$prey_match %in% "new"), sum(is.na(r$prey_code)))) })
   output$rec_tbl <- DT::renderDT({
     v <- view(); if (!nrow(v)) return(NULL); ed <- which(names(v) %in% EDITABLE) - 1
@@ -375,10 +389,10 @@ server <- function(input, output, session) {
   observeEvent(input$acc, { ids <- .sel_ids(); if (length(ids)) .set(ids, "status", "accepted") })
   observeEvent(input$rej, { ids <- .sel_ids(); if (length(ids)) .set(ids, "status", "rejected") })
   observeEvent(input$undo, { ids <- .sel_ids(); if (length(ids)) .set(ids, "status", "pending") })
-  observeEvent(input$acc_ok, { r <- recs(); ids <- r[severity != "error" & status == "pending", rec_id]; if (length(ids)) .set(ids, "status", "accepted")
+  observeEvent(input$acc_ok, { r <- recs(); ids <- r[severity != "error" & status == "pending" & !is_subtotal %in% TRUE, rec_id]; if (length(ids)) .set(ids, "status", "accepted")
     showNotification(sprintf("%d record(s) accepted.", length(ids))) })
   observeEvent(input$reval, { req(rv$state); s <- rv$state; r <- s$records
-    if (!is.null(rv$ref)) r <- dm_codes(r, rv$ref); s$records <- dm_validate(r, s$study, .text()); rv$state <- s; .store() })
+    if (!is.null(rv$ref)) r <- dm_codes(r, rv$ref); s$records <- dm_validate(r, s$study, .text(), ref = rv$ref); rv$state <- s; .store() })
   observeEvent(input$rec_tbl_cell_edit, {
     e <- input$rec_tbl_cell_edit; v <- view(); col <- names(v)[e$col + 1]; id <- v$rec_id[e$row]
     s <- rv$state; r <- s$records
@@ -389,7 +403,7 @@ server <- function(input, output, session) {
     if (col == "predator_code") r[rec_id == id, predator_match := "curator"]
     if (col == "prey_scientific") r[rec_id == id, prey_match := NA_character_]
     if (!is.null(rv$ref)) r <- dm_codes(r, rv$ref)
-    s$records <- dm_validate(r, s$study, .text()); rv$state <- s; .store()
+    s$records <- dm_validate(r, s$study, .text(), ref = rv$ref); rv$state <- s; .store()
   })
   ## page of the selected record
   observeEvent(input$rec_tbl_rows_selected, { i <- input$rec_tbl_rows_selected; if (length(i)) rv$page <- view()[i[length(i)]] }, ignoreNULL = FALSE)
@@ -436,7 +450,7 @@ server <- function(input, output, session) {
     if (isTRUE(input$bm_acc)) r <- r[status == "accepted"]
     r <- r[!is_subtotal %in% TRUE]
     s <- rv$state; s$meta$bm_ref <- input$bm_ref; rv$state <- s; dm_save(rv$dir, s)
-    dm_benchmark(.de(r, rv$state$study, .meta()), k) }
+    dm_benchmark(dm_data_entry(r, rv$state$study, .meta(), DM_COLUMNS), k) }
   output$bm_sum <- renderUI({ x <- bm_res()$summary
     tags$table(class = "table table-sm table-striped", style = "font-size:.9rem",
       tags$tbody(lapply(seq_len(nrow(x)), function(i) tags$tr(
@@ -451,23 +465,25 @@ server <- function(input, output, session) {
     r <- r[status %in% input$x_status]; if (isTRUE(input$x_sub)) r <- r[!is_subtotal %in% TRUE]; if (isTRUE(input$x_err)) r <- r[severity != "error"]; r }
   xr <- reactive(.x_rows(recs()))
   .de <- function(r, st, meta) dm_data_entry(r, st, meta, if (is.null(rv$ref)) DM_COLUMNS else rv$ref$columns)
+  .sheet <- function() if (identical(rv$ref$format, "database")) "Diets_data" else "DATA_ENTRY"
   output$x_info <- renderUI(.help(sprintf("%d of %d records will be exported.", nrow(xr()), nrow(recs()))))
   output$x_prev <- DT::renderDT({ r <- xr(); if (!nrow(r)) return(NULL)
     DT::datatable(.de(r, rv$state$study, .meta()), rownames = FALSE, options = list(scrollX = TRUE, pageLength = 10, dom = "tip")) })
   .ref_row <- function(m) data.table(`References inserted in the database` = m$reference, Publication_year = m$year, DOI_URL = m$url, Added_by = paste0(m$person, " (DietMiner)"))
   .file_base <- function() gsub("[^A-Za-z0-9]+", "_", sub("\\.pdf$", "", rv$state$meta$file %||% "source"))
   output$dl_xlsx <- downloadHandler(function() paste0("DATA_ENTRY_", .file_base(), ".xlsx"), function(file) {
-    m <- .meta(); r <- xr(); dm_export_xlsx(file, .de(r, rv$state$study, m), dm_new_codes(r), .ref_row(m), rv$state$log %||% data.table()) })
+    m <- .meta(); r <- xr(); dm_export_xlsx(file, .de(r, rv$state$study, m), dm_new_codes(r), .ref_row(m), rv$state$log %||% data.table(), dm_details(r), .sheet()) })
   output$dl_csv <- downloadHandler(function() paste0("DATA_ENTRY_", .file_base(), ".csv"), function(file)
     fwrite(.de(xr(), rv$state$study, .meta()), file, sep = ";", dec = ","))
   output$dl_all <- downloadHandler(function() paste0("DATA_ENTRY_all_sources_", format(Sys.Date(), "%Y%m%d"), ".xlsx"), function(file) {
     parts <- lapply(list.dirs(LIB_DIR, recursive = FALSE), function(d) { s <- dm_load(d); if (is.null(s) || !nrow(s$records %||% data.table())) return(NULL)
       r <- s$records[status == "accepted" & !is_subtotal %in% TRUE & severity != "error"]; if (!nrow(r)) return(NULL)
       m <- modifyList(s$meta %||% list(), list(curator = input$curator))
-      list(de = .de(r, s$study, m), nc = dm_new_codes(r), ref = .ref_row(m), log = cbind(source = basename(d), s$log)) })
+      list(de = .de(r, s$study, m), nc = dm_new_codes(r), ref = .ref_row(m), log = cbind(source = basename(d), s$log), det = cbind(source = basename(d), dm_details(r))) })
     parts <- Filter(Negate(is.null), parts)
     dm_export_xlsx(file, rbindlist(lapply(parts, `[[`, "de"), fill = TRUE), unique(rbindlist(lapply(parts, `[[`, "nc"), fill = TRUE), by = "Valid_code"),
-                   rbindlist(lapply(parts, `[[`, "ref"), fill = TRUE), rbindlist(lapply(parts, `[[`, "log"), fill = TRUE)) })
+                   rbindlist(lapply(parts, `[[`, "ref"), fill = TRUE), rbindlist(lapply(parts, `[[`, "log"), fill = TRUE),
+                   rbindlist(lapply(parts, `[[`, "det"), fill = TRUE), .sheet()) })
 }
 
 shinyApp(ui, server)

@@ -160,7 +160,7 @@ repository folder as the working directory.
 | App | What it does | Start |
 |---|---|---|
 | **WMed-EwEbuilder** | Builds the EwE inputs (biomass, fisheries, P/B, Q/B, diets, drivers, Ecospace maps) | Render `scripts/WMed-EwEbuilder.qmd` |
-| **DietMiner** | Diets of marine organisms from the literature: finds papers, reports and grey literature (any language, scanned too), reads their diet data with AI, validates it and writes it in the metaweb DATA_ENTRY format | `shiny::runApp("apps/DietMiner")` |
+| **DietMiner** | Diets of marine organisms from the literature: finds papers, reports and grey literature (any language, scanned too), reads their diet data with AI, validates it and writes it in the format of the group's diet database (Diets_data) or the metaweb DATA_ENTRY | `shiny::runApp("apps/DietMiner")` |
 | **EcospaceRunner** | Ecospace simulations in space and time: runs Ecospace models (in Docker) under different parameter configurations, batches of combinations, maps and comparisons | `shiny::runApp("apps/EcospaceRunner")` |
 
 They share one look (`apps/suite_style.R`: logo bar, cards and colours of the builder; blue builder, teal DietMiner, indigo EcospaceRunner; logos and icons in `scripts/images/`, SVG and PNG) and the common grids (`grids/`, made by `scripts/05g_common_grids.R`): one lattice for every region and resolution, so driver maps and Ecospace outputs line up between projects.
@@ -184,9 +184,13 @@ the group's trophic database. Functions: `apps/DietMiner/lib_dietminer.R`.
   abstract. Screen (include / exclude, kept between sessions) and add the
   open-access PDFs to the library in one click; the others open at the
   publisher to download and add by hand.
-- **2 Sources**: the metaweb template (`data_entry_metaweb.xlsx`, an empty copy
-  is enough: it gives the DATA_ENTRY columns, taxonomic codes, non-taxonomic
-  groups and regions); add PDFs to the library (`out_dir/dietminer/`, one
+- **2 Sources**: the template: the group's diet database (Access `.accdb`,
+  read with mdbtools on macOS/Linux, `brew install mdbtools`, or the Access
+  driver on Windows; or a folder with its tables as CSV: Species_data,
+  Region, Diet_method, Collecting_data_codes, Diets_data), read on this
+  computer only, which gives the species codes, common names, regions,
+  method and life-stage codes, the Diets_data columns and the references
+  already in it; or the metaweb template (`data_entry_metaweb.xlsx`). Add PDFs to the library (`out_dir/dietminer/`, one
   folder per source, kept between sessions); the reference and regions.
 - **3 Extract**: the **Claude API** (best on tables, scans and old languages;
   the pages are sent to Anthropic; key from `ANTHROPIC_API_KEY` or typed in
@@ -196,15 +200,19 @@ the group's trophic database. Functions: `apps/DietMiner/lib_dietminer.R`.
   The model copies names as printed, gives English and scientific names,
   the values as printed, the page, the table and the row verbatim.
 - **4 Validate**: names become the template's codes (scientific name, old
-  name, genus, non-taxonomic group; new names get a proposed code to check
-  in WoRMS). Checks: ranges, each diet's %W, %N, %IRI summing to ~100
+  name, genus, the name as printed or its English or common name,
+  non-taxonomic group; species and genera not in the codes get a proposed
+  code to check in WoRMS; families and higher taxa not in the codes are
+  left for the curator). Checks: ranges, each diet's %W, %N, %IRI summing to ~100
   (subtotal rows left out), stomach numbers, years, places, the template's
   code lists, duplicates, figure and low-confidence readings, and that each
   value is printed on its page. The page is shown beside the selected
   record; accept, reject or edit; a **second reading** has the model check
   every record against its page.
-- **5 Export**: accepted records as DATA_ENTRY rows (the template's columns,
-  in order), new taxonomic codes, the reference row and the log (`.xlsx`,
+- **5 Export**: accepted records in the template's columns, in order
+  (Diets_data of the database, or DATA_ENTRY of the metaweb template), new
+  taxonomic codes, the reference row, every field of each row (also %N, %IRI,
+  page and evidence, which Diets_data has no column for) and the log (`.xlsx`,
   or `.csv` with `;` and decimal `,`); one source or all.
 
 **Example to try it**: `apps/DietMiner/example/` has an invented two-page paper
