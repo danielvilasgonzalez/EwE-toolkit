@@ -184,6 +184,15 @@ the group's trophic database. Functions: `apps/DietMiner/lib_dietminer.R`.
   abstract. Screen (include / exclude, kept between sessions) and add the
   open-access PDFs to the library in one click; the others open at the
   publisher to download and add by hand.
+- **Papers to get** (1 Find): included works with no open-access PDF. Each
+  has *Open with CSIC access* (from a CSIC centre, or anywhere with the CSIC
+  Lean Library extension and the person's own CSIC login); mark them *got it*,
+  *requested* or *not available*; download the list for the ICM library
+  (SURAD document delivery) or draft an e-mail asking the author for a copy.
+  DietMiner never logs in to publishers or downloads paywalled papers itself.
+- **Folder of PDFs** (2 Sources): save the PDFs you get in one folder and add
+  all the new ones in one click; a PDF whose DOI matches a paper to get takes
+  its reference and is marked *got it*.
 - **2 Sources**: the template: the group's diet database (Access `.accdb`,
   read with mdbtools on macOS/Linux, `brew install mdbtools`, or the Access
   driver on Windows; or a folder with its tables as CSV: Species_data,
@@ -193,8 +202,9 @@ the group's trophic database. Functions: `apps/DietMiner/lib_dietminer.R`.
   already in it; or the metaweb template (`data_entry_metaweb.xlsx`). Add PDFs to the library (`out_dir/dietminer/`, one
   folder per source, kept between sessions); the reference and regions.
 - **3 Extract**: the **Claude API** (best on tables, scans and old languages;
-  the pages are sent to Anthropic; key from `ANTHROPIC_API_KEY` or typed in
-  the app, never saved) or a **local model with Ollama** (ollama.com; nothing
+  the pages are sent to Anthropic; each person's own key, from
+  `ANTHROPIC_API_KEY`, typed in the app, or saved with *Save my key on this
+  computer* to `~/.Renviron` in their home folder; see *Keys for the group*) or a **local model with Ollama** (ollama.com; nothing
   leaves the computer; scanned pages need a vision model such as
   `qwen2.5vl`). Pages are read in chunks; every answer is kept as JSON.
   The model copies names as printed, gives English and scientific names,
@@ -214,6 +224,29 @@ the group's trophic database. Functions: `apps/DietMiner/lib_dietminer.R`.
   taxonomic codes, the reference row, every field of each row (also %N, %IRI,
   page and evidence, which Diets_data has no column for) and the log (`.xlsx`,
   or `.csv` with `;` and decimal `,`); one source or all.
+
+- **Add to the database**: the accepted records of every source go into
+  Diets_data of the database given in 2 Sources (CSV folder or `.sqlite`
+  copy), with new IDs after the last one; references already in it are left
+  out, and a dated copy of Diets_data is kept in `backups/` first. For the
+  Access file, download *Rows to add to Diets_data (.csv)* and append them in
+  Access.
+
+**Keys for the group (nobody shares a key)**:
+
+1. The group has one Anthropic organization (console.anthropic.com), run by its
+   administrator, who pays the bill and invites each member by e-mail.
+2. Each member accepts, opens *API keys* in the console and creates a key of
+   their own (e.g. "DietMiner - name").
+3. In DietMiner > 3 Extract they paste it and click *Save my key on this
+   computer*: it goes to `~/.Renviron` in their home folder only (not the
+   project, the library or pCloud) and is used from then on. *Remove my key*
+   takes it out.
+4. Keys are never sent by e-mail or chat. When someone leaves, the
+   administrator disables their key; nobody else is affected.
+5. No key at all: *Local model (Ollama)* in 3 Extract (ollama.com and a vision
+   model such as `ollama pull qwen2.5vl`). Nothing leaves the computer; check
+   old tables well in 4 Validate.
 
 **Example to try it**: `apps/DietMiner/example/` has an invented two-page paper
 (`example_diet_paper.pdf`: a Spanish table for hake with %W, %N, %F and subtotal

@@ -49,7 +49,12 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
   theme = suite_theme("ecospacerunner"),
   header = tagList(suite_page_parts("ecospacerunner", .repo, "Ecospace simulations in space and time under different parameter configurations"),
                    tags$style(HTML(".shiny-notification{position:fixed;top:70px;right:16px} pre{max-height:420px;overflow:auto;font-size:.75rem;border-radius:8px;background:#f6f8fa;padding:.6rem}
-                            .table{font-size:.82rem} .ewer-status{font-weight:600}"))),
+                            .table{font-size:.82rem} .ewer-status{font-weight:600}
+                            .dm-guide{background:#f2f3fb;border:1px solid #d3d6ef;border-radius:8px;padding:10px 14px;margin:8px 0 12px}
+                            .dm-steps{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+                            .dm-step{padding:3px 10px;border-radius:14px;font-size:13px;background:#e9ecef;color:#555}
+                            .dm-step.done{background:#dfe3f7;color:#2f3a8f} .dm-step.now{background:#3f4aa8;color:#fff;font-weight:600}
+                            .dm-next{font-size:15px}")), uiOutput("guide")),
   bslib::nav_panel(suite_tab("1", "Model"), value = "1 Model",
     bslib::layout_columns(col_widths = c(5, 7),
       .card("Runner", step = "1", icon = "\U0001f433",
@@ -179,9 +184,33 @@ server <- function(input, output, session) {
     updateSelectInput(session, "timeseries", choices = c("None" = "", m$timeseries))
     updateSelectInput(session, "ecospace", choices = c("None (Ecosim only)" = "", m$ecospace), selected = m$ecospace[1] %||% "")
     updateSelectInput(session, "drivers_file", choices = c("None" = "", m$driver_files), selected = m$driver_files[1] %||% "")
-    showNotification(paste("Model loaded:", m$file), type = "message")
+    showNotification(paste("Model loaded:", m$file, "- now set up the scenario."), type = "message")
+    .go_tab("2 Scenario")
   }
   observeEvent(input$load, { req(nzchar(input$model_dir)); load_model(input$model_dir) })
+  ## --- guide: where the user is and what to do next (shown on every tab) ---
+  .go_tab <- function(tab) bslib::nav_select("nav", tab, session = session)
+  guide <- reactive({ rv$runs_tick; s <- rv$status; m <- rv$model
+    r <- ewer_runs(RUNS_DIR); ndone <- if (nrow(r)) sum(r$status == "done") else 0L; busy <- length(rv$active) + length(rv$queue)
+    done <- c(runner = isTRUE(s$ok), model = !is.null(m), scenario = !is.null(m) && (busy > 0 || ndone > 0), run = ndone > 0, results = ndone > 0, compare = ndone > 1)
+    on_scen <- identical(input$nav, "2 Scenario")
+    n <- if (!done[["runner"]]) list(i = 1, tab = "1 Model", txt = paste0(if (!is.null(s$message)) paste0(s$message, " ") else "",
+                                     "Open Docker Desktop, wait until it says it is running, then click 'Check Docker' (the first time, also 'Download the runner image')."))
+      else if (!done[["model"]]) list(i = 2, tab = "1 Model", txt = "Load your model: paste the folder that has the .eiixml file in 'Model folder' and click 'Load model'. To try it first, click 'Use the example model (Anchovy Bay)'.")
+      else if (busy > 0) list(i = 4, tab = "3 Run", txt = sprintf("Running (%d running, %d waiting). It goes on in the background; the log shows progress. You can keep using the app.", length(rv$active), length(rv$queue)))
+      else if (!done[["run"]] && !on_scen) list(i = 3, tab = "2 Scenario", txt = "Set up the scenario: give the run a name, check the years, and change fleet effort or closures if you want (leave the defaults for a first run).")
+      else if (!done[["run"]]) list(i = 4, tab = "3 Run", txt = "Scenario ready? Go to Run and click the big Run button.")
+      else if (!done[["compare"]]) list(i = 5, tab = "4 Results", txt = "Your run is done: see its time series and maps in Results. To compare, change the scenario (e.g. a closure) and run it again.")
+      else list(i = 6, tab = "5 Compare", txt = "Compare two runs side by side in Compare, or test many combinations at once with the Batch box in 2 Scenario.")
+    list(done = done, next_step = n) })
+  output$guide <- renderUI({ g <- guide(); d <- g$done; n <- g$next_step
+    lab <- c("1 Docker", "2 Model", "3 Scenario", "4 Run", "5 Results", "6 Compare")
+    st <- vapply(seq_along(lab), function(k) if (k == n$i) "now" else if (d[[k]]) "done" else "", "")
+    tags$div(class = "dm-guide",
+      tags$div(class = "dm-steps", lapply(seq_along(lab), function(k) tags$span(class = paste("dm-step", st[k]), paste0(if (st[k] == "done") "\u2714 " else "", lab[k])))),
+      tags$div(class = "dm-next", tags$b("Next: "), n$txt, " ",
+        if (!identical(input$nav, n$tab)) actionButton("guide_go", paste0("Go to ", sub("^[0-9] ", "", n$tab), " \u2192"), class = "btn-sm btn-primary ms-2"))) })
+  observeEvent(input$guide_go, .go_tab(guide()$next_step$tab))
   observeEvent(input$example, {
     d <- withProgress(message = "Getting Anchovy Bay from the runner repository", value = 0.4,
                       tryCatch(ewer_example_model(MODELS_DIR), error = function(e) { showNotification(conditionMessage(e), type = "error"); NULL }))
@@ -298,7 +327,7 @@ server <- function(input, output, session) {
   }
   observeEvent(input$run, { if (!ready()) return()
     rv$queue <- c(rv$queue, list(list(s = scenario(), label = input$label %||% "")))
-    showNotification("Run queued", type = "message") })
+    showNotification("Run started: follow it here.", type = "message"); .go_tab("3 Run") })
   ## the scheduler: follows the active runs, starts queued ones
   observe({
     if (!length(rv$active) && !length(rv$queue)) return()

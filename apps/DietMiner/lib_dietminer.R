@@ -123,6 +123,53 @@ dm_read_database <- function(path) {
        references = if (!is.null(dd) && "Reference" %in% names(dd)) unique(na.omit(dd$Reference)) else character(0))
 }
 
+## --- The user's own API key -------------------------------------------------
+## Written to ~/.Renviron (the user's home folder; R reads it at start), replacing
+## an older ANTHROPIC_API_KEY line; NULL removes it. Never to the project.
+dm_save_key <- function(key, file = path.expand("~/.Renviron")) {
+  x <- if (file.exists(file)) readLines(file, warn = FALSE) else character(0)
+  x <- x[!grepl("^\\s*ANTHROPIC_API_KEY\\s*=", x)]
+  if (!is.null(key)) x <- c(x, paste0("ANTHROPIC_API_KEY=", key))
+  writeLines(x, file); Sys.chmod(file, "600")
+  invisible(file)
+}
+
+## --- Add validated records to the diet database ------------------------------
+## rows: Diets_data rows (dm_data_entry with the database columns). Writes to the
+## csv folder (Diets_data.csv, a dated copy kept in backups/ first) or to a SQLite
+## copy. An Access file cannot be written from R on macOS/Linux: export the rows
+## and append them in Access. References already in the database are left out.
+dm_append_database <- function(path, rows, write = FALSE) {
+  path <- path.expand(path); ext <- tolower(tools::file_ext(path))
+  if (!nrow(rows)) stop("No accepted records to add.")
+  if (!"Reference" %in% names(rows)) stop("The records are not in the Diets_data columns: give the diet database (not the metaweb template) in 2 Sources.")
+  old <- dm_db_table(path, "Diets_data"); if (is.null(old)) stop("No Diets_data table in ", path)
+  have <- unique(.dm_ntitle(na.omit(old$Reference)))
+  dup <- .dm_ntitle(rows$Reference) %in% have
+  new <- copy(rows[!dup])
+  ids <- suppressWarnings(as.integer(old$ID)); start <- if (any(!is.na(ids))) max(ids, na.rm = TRUE) else 0L
+  if ("ID" %in% names(new) && nrow(new)) new[, ID := as.character(start + seq_len(.N))]
+  for (v in names(new)) set(new, j = v, value = ifelse(is.na(new[[v]]), "", as.character(new[[v]])))
+  info <- list(n_new = nrow(new), n_skipped = sum(dup), skipped_refs = unique(rows$Reference[dup]), n_refs = uniqueN(new$Reference),
+               first_id = start + 1L, kind = if (dir.exists(path)) "csv" else if (ext %in% c("sqlite", "db", "sqlite3")) "sqlite" else ext, file = NA_character_)
+  if (!write || !nrow(new)) return(info)
+  if (dir.exists(path)) {
+    f <- list.files(path, "^Diets_data(_[A-Za-z]+)?\\.csv$", full.names = TRUE, ignore.case = TRUE)[1]
+    bk <- file.path(path, "backups"); dir.create(bk, showWarnings = FALSE)
+    file.copy(f, file.path(bk, paste0("Diets_data_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv")))
+    out <- rbind(old, new, fill = TRUE)[, names(old), with = FALSE]
+    fwrite(out, f, na = ""); info$file <- f
+  } else if (info$kind == "sqlite") {
+    bk <- file.path(dirname(path), "backups"); dir.create(bk, showWarnings = FALSE)
+    file.copy(path, file.path(bk, paste0(tools::file_path_sans_ext(basename(path)), "_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".", ext)))
+    con <- DBI::dbConnect(RSQLite::SQLite(), path); on.exit(DBI::dbDisconnect(con))
+    DBI::dbAppendTable(con, "Diets_data", as.data.frame(new[, intersect(names(new), DBI::dbListFields(con, "Diets_data")), with = FALSE]))
+    info$file <- path
+  } else stop("DietMiner cannot write into an Access file (.accdb) on this computer. Download 'Rows to add to Diets_data (.csv)' and append them in Access, ",
+              "or give the database's CSV folder (or its .sqlite copy) in 2 Sources.")
+  info
+}
+
 ## --- Prompt and schema -----------------------------------------------------
 .dm_num <- list(type = c("number", "null"))
 .dm_int <- list(type = c("integer", "null"))
@@ -546,12 +593,16 @@ dm_load <- function(dir) {
 }
 dm_library <- function(lib) {
   d <- list.dirs(lib, recursive = FALSE); if (!length(d)) return(data.table())
-  rbindlist(lapply(d, function(x) { s <- dm_load(x); if (is.null(s)) return(NULL)
+  out <- rbindlist(lapply(d, function(x) { s <- dm_load(x); if (is.null(s)) return(NULL)
     r <- s$records %||% data.table()
     data.table(id = basename(x), file = s$meta$file %||% "", reference = substr(s$meta$reference %||% s$study$reference %||% "", 1, 90),
                records = nrow(r), accepted = if (nrow(r)) sum(r$status == "accepted") else 0L,
                errors = if (nrow(r) && "severity" %in% names(r)) sum(r$severity == "error") else 0L,
-               updated = format(file.mtime(file.path(x, "state.rds")), "%Y-%m-%d %H:%M")) }), fill = TRUE)[order(-updated)]
+               updated = format(file.mtime(file.path(x, "state.rds")), "%Y-%m-%d %H:%M")) }), fill = TRUE)
+  ## folders without a source (search/, database/ ...) give no row: an empty library has no columns to sort
+  if (!nrow(out)) return(data.table(id = character(0), file = character(0), reference = character(0), records = integer(0),
+                                    accepted = integer(0), errors = integer(0), updated = character(0)))
+  out[order(updated, decreasing = TRUE)]
 }
 
 ## =================================================================

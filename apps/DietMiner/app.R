@@ -29,6 +29,7 @@
 ## =================================================================
 
 suppressPackageStartupMessages({ library(shiny); library(data.table); library(ggplot2) })
+options(shiny.maxRequestSize = 1024 * 1024^2)   # uploads up to 1 GB (PDFs, the .accdb); Shiny allows only 5 MB by default
 .find_repo <- function(d = getwd()) { for (i in 1:5) { if (file.exists(file.path(d, "scripts", "wmed_paths.R"))) return(d); d <- dirname(d) }; NA_character_ }
 .app_dir <- getwd(); .repo <- .find_repo()
 source(file.path(.app_dir, "lib_dietminer.R"))
@@ -56,7 +57,12 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
   header = tagList(suite_page_parts("dietminer", .root, "Diets of marine organisms from the scientific and grey literature, into the trophic database"), tags$head(tags$style(HTML("
     .dm-page img{max-width:100%;border:1px solid #ccc} .dataTables_wrapper{font-size:12.5px}
     .dm-ev{font-family:monospace;background:#f6f6f2;padding:6px;border-radius:4px;white-space:pre-wrap}
-    .sev-error{background:#f8d7da!important} .sev-warn{background:#fff3cd!important}")))),
+    .sev-error{background:#f8d7da!important} .sev-warn{background:#fff3cd!important}
+    .dm-guide{background:#f3f8f7;border:1px solid #cfe3df;border-radius:8px;padding:10px 14px;margin:8px 0 12px}
+    .dm-steps{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+    .dm-step{padding:3px 10px;border-radius:14px;font-size:13px;background:#e9ecef;color:#555}
+    .dm-step.done{background:#d7eee3;color:#1e6b45} .dm-step.now{background:#1f7a6d;color:#fff;font-weight:600}
+    .dm-next{font-size:15px}"))), uiOutput("guide")),
 
   bslib::nav_panel(suite_tab("1", "Find"), value = "1 Find",
     bslib::layout_columns(col_widths = c(5, 7),
@@ -87,7 +93,19 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
           actionButton("s_add", "Add open-access PDFs of selected to the library", class = "btn-primary ms-1"),
           downloadButton("s_dl", "Results (.csv)", class = "ms-1"))),
         selectInput("s_show", NULL, c("To screen" = "new", "Included" = "include", "Excluded" = "exclude", "All" = "all"), width = "220px"),
-        DT::DTOutput("s_tbl"), uiOutput("s_abs")))),
+        DT::DTOutput("s_tbl"), uiOutput("s_abs"))),
+    .card("Papers to get (included, not open access)", step = "1", icon = "\U0001f512",
+      .help("Included works with no open-access PDF and not yet in the library. Get each one legally: ",
+            tags$b("Open with CSIC access"), " (from a CSIC centre, or anywhere with the CSIC Lean Library browser extension and your own CSIC login), save the PDF in your PDFs folder and add the folder in 2 Sources. ",
+            "What CSIC does not subscribe to: ask the ICM library for it (SURAD document delivery) with the list below, or write to the authors."),
+      uiOutput("g_info"),
+      fluidRow(column(12,
+        actionButton("g_got", "Mark: got it"), actionButton("g_req", "Mark: requested", class = "ms-1"),
+        actionButton("g_na", "Mark: not available", class = "ms-1"), actionButton("g_reset", "Mark: to get", class = "ms-1"),
+        downloadButton("g_surad", "List for the library / SURAD (.csv)", class = "ms-1"),
+        actionButton("g_mail", "E-mail to the author", class = "ms-1"))),
+      selectInput("g_show", NULL, c("To get" = "to get", "Requested" = "requested", "Not available" = "not available", "Got it" = "got it", "All" = "all"), width = "220px"),
+      DT::DTOutput("g_tbl"))),
 
   bslib::nav_panel(suite_tab("2", "Sources"), value = "2 Sources",
     bslib::layout_columns(col_widths = c(5, 7),
@@ -103,6 +121,10 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       .card("Library", step = "2", icon = "\U0001f4c1",
         .help("Each source has its own folder in ", tags$code(LIB_DIR), " with the PDF, every answer of the model (raw/*.json) and the records as you leave them."),
         fileInput("pdf_up", "Add PDF(s)", multiple = TRUE, accept = ".pdf", width = "100%"),
+        fluidRow(column(8, textInput("pdf_dir", "or a folder of downloaded PDFs", value = .settings()$pdf_dir %||% "", width = "100%",
+                                     placeholder = "e.g. ~/pCloud Drive/EwE Western Med 2026/DietMiner PDFs")),
+                 column(4, actionButton("pdf_dir_go", "Add the new PDFs of this folder", class = "mt-4 w-100"))),
+        .help("Only PDFs not yet in the library are added (same file = same content). A PDF whose DOI matches a paper in 'Papers to get' takes its reference and is marked 'got it'."),
         DT::DTOutput("lib_tbl"),
         fluidRow(column(6, actionButton("open_src", "Open the selected source", class = "btn-primary mt-2")),
                  column(6, tags$div(class = "mt-2", textOutput("cur_src", inline = TRUE)))))),
@@ -122,7 +144,11 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         radioButtons("engine", NULL, c("Claude API" = "claude", "Local model (Ollama)" = "ollama"), inline = TRUE),
         conditionalPanel("input.engine == 'claude'",
           selectInput("cl_model", "Model", DM_CLAUDE_MODELS, width = "100%"),
-          passwordInput("cl_key", "API key (empty = ANTHROPIC_API_KEY of the environment; kept in memory only)", width = "100%"),
+          uiOutput("key_status"),
+          passwordInput("cl_key", "Your own API key (only if none is saved on this computer)", width = "100%"),
+          fluidRow(column(6, actionButton("key_save", "Save my key on this computer", class = "w-100")),
+                   column(6, actionButton("key_forget", "Remove my key from this computer", class = "w-100"))),
+          .help("Each person uses their own key (see About: keys for the group); never share one. 'Save' writes it to ~/.Renviron in your home folder only, not to the project, the library or pCloud, so DietMiner finds it next time."),
           .help("Reads the PDF pages themselves (text, tables, scans, figures). The pages are sent to Anthropic: use the local model for sources that must not leave the computer.")),
         conditionalPanel("input.engine == 'ollama'",
           textInput("ol_url", "Ollama address", "http://localhost:11434", width = "100%"),
@@ -168,6 +194,11 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       uiOutput("x_info"),
       downloadButton("dl_xlsx", "DATA_ENTRY workbook (.xlsx)"), downloadButton("dl_csv", "DATA_ENTRY rows (.csv)", class = "ms-1"),
       downloadButton("dl_all", "All sources: accepted records (.xlsx)", class = "ms-1"),
+      downloadButton("dl_all_csv", "All sources: accepted records (.csv)", class = "ms-1"),
+      tags$hr(), tags$h6("Add to the diet database"),
+      .help("Adds the accepted records of every source in the library (no subtotals, no errors) to Diets_data of the database given in 2 Sources, with new IDs after the last one. References already in the database are left out, so a source is never added twice. A dated copy of Diets_data is kept in backups/ first. Works with the CSV folder or the .sqlite copy; for the Access file, download the rows and append them in Access."),
+      actionButton("db_add", "Add accepted records to the database", class = "btn-primary"),
+      downloadButton("dl_db_rows", "Rows to add to Diets_data (.csv)", class = "ms-1"),
       .help(class = "mt-2", "The workbook has the rows in the template's columns and order (Diets_data of the diet database, or DATA_ENTRY of the metaweb template), New_taxonomic_codes (names not in the template, with proposed codes to check in WoRMS), the Reference_list row, DietMiner_details (every field of each row, also %N, %IRI, page and evidence, which Diets_data has no column for) and the extraction log. CSV: separator ';', decimal ','."),
       DT::DTOutput("x_prev"))),
 
@@ -179,7 +210,14 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       tags$li("Checks: values in range (0-100 %, SIA 0-1), each diet's %W, %N and %IRI summing to about 100 (subtotal rows left out), stomachs a positive whole number, years before publication, places in the Mediterranean, codes of the template's lists (method, life stage, season, month), duplicates, low-confidence and figure readings, and for PDFs with text that each value is printed on its page."),
       tags$li("Second reading: the model checks every record against its page again."),
       tags$li("Nothing is exported until a curator accepts it. Every answer of the model is kept (raw/*.json) with the engine, model, date and prompt version, and the comments of each row say where it came from.")),
-    tags$p(tags$strong("Privacy: "), "with the Claude API the pages are sent to Anthropic for processing; with Ollama everything stays on the computer. The API key is never written to disk.")))
+    tags$p(tags$strong("Privacy: "), "with the Claude API the pages are sent to Anthropic for processing; with Ollama everything stays on the computer. The API key is never written to the project, the library or pCloud; only, if you choose, to ~/.Renviron in your own home folder."),
+    tags$h6("Keys for the group (nobody shares a key)"),
+    tags$ol(
+      tags$li("The group has one Anthropic organization (console.anthropic.com), run by its administrator, who pays the bill and invites each member by e-mail."),
+      tags$li("Each member accepts the invitation, opens API keys in the console and creates a key of their own (name it e.g. 'DietMiner - your name')."),
+      tags$li("In DietMiner > 3 Extract the member pastes that key and clicks 'Save my key on this computer'. It is kept in ~/.Renviron on that computer only and used from then on."),
+      tags$li("Never send a key by e-mail or chat, and never put it in the project or pCloud. When someone leaves, the administrator disables their key in the console; nobody else is affected."),
+      tags$li("No key at all: choose 'Local model (Ollama)' in 3 Extract (install ollama.com and a vision model, e.g. ollama pull qwen2.5vl). Nothing leaves the computer; readings of old tables are weaker, so check them well in 4 Validate."))))
 )))
 
 server <- function(input, output, session) {
@@ -191,6 +229,11 @@ server <- function(input, output, session) {
   .terms <- function(x) { v <- trimws(strsplit(x %||% "", ",")[[1]]); v[nzchar(v)] }
   sres <- reactiveVal(if (file.exists(file.path(SEARCH_DIR, "last_results.rds"))) readRDS(file.path(SEARCH_DIR, "last_results.rds")) else data.table())
   stick <- reactiveVal(0)
+  ## papers to get: included works without an open-access PDF
+  .acc_file <- file.path(SEARCH_DIR, "access.csv")
+  .acc <- function() if (file.exists(.acc_file)) fread(.acc_file, sep = ";", colClasses = "character") else data.table(item = character(0), access = character(0), date = character(0))
+  .set_acc <- function(items, value) { a <- .acc(); a <- rbind(a[!item %in% items], data.table(item = items, access = value, date = format(Sys.Date())))
+    fwrite(a, .acc_file, sep = ";"); stick(stick() + 1) }
   .known <- function() {
     m <- lapply(list.dirs(LIB_DIR, recursive = FALSE), function(d) dm_load(d)$meta)
     list(dois = unlist(lapply(m, function(x) x$doi %||% NA)), titles = c(unlist(lapply(m, function(x) x$title %||% x$reference %||% NA)),
@@ -270,6 +313,48 @@ server <- function(input, output, session) {
     showModal(modalDialog(title = sprintf("%d PDF(s) added to the library", okn), if (length(msg)) tags$ul(lapply(msg, tags$li)), easyClose = TRUE)) })
   output$s_dl <- downloadHandler(function() paste0("DietMiner_search_", format(Sys.Date(), "%Y%m%d"), ".csv"),
     function(file) { x <- copy(sview()); fwrite(x, file, sep = ";", dec = ",") })
+  togets <- reactive({ stick(); rv$tick; x <- copy(sres()); if (!nrow(x)) return(x)
+    sc <- .scr(); x <- x[item %in% sc[decision == "include"]$item & is.na(pdf_url)]
+    if (!nrow(x)) return(x)
+    m <- lapply(list.dirs(LIB_DIR, recursive = FALSE), function(d) dm_load(d)$meta)
+    ld <- .dm_doi(unlist(lapply(m, function(z) z$doi %||% NA))); lt <- .dm_ntitle(unlist(lapply(m, function(z) z$title %||% z$reference %||% NA)))
+    a <- .acc(); x[, access := a$access[match(item, a$item)]]
+    x[(!is.na(doi) & .dm_doi(doi) %in% ld) | .dm_ntitle(title) %in% lt, access := "got it"]
+    x[is.na(access), access := "to get"]; x })
+  gview <- reactive({ x <- togets(); if (!nrow(x) || input$g_show == "all") x else x[access == input$g_show] })
+  output$g_info <- renderUI({ x <- togets(); if (!nrow(x)) return(.help("Nothing to get: include works in Results first (the ones without an open-access PDF come here)."))
+    .help(sprintf("%d works: %d to get, %d requested, %d not available, %d got.", nrow(x), sum(x$access == "to get"), sum(x$access == "requested"),
+                  sum(x$access == "not available"), sum(x$access == "got it"))) })
+  output$g_tbl <- DT::renderDT({ x <- gview(); if (!nrow(x)) return(NULL)
+    lnk <- ifelse(!is.na(x$doi), paste0("https://doi.org/", x$doi), x$landing_url)
+    v <- x[, .(access, year, title = htmltools::htmlEscape(title), authors, journal,
+               open = ifelse(is.na(lnk), "", sprintf('<a class="btn btn-sm btn-outline-primary" href="%s" target="_blank">Open with CSIC access</a>', lnk)))]
+    DT::datatable(v, escape = setdiff(seq_along(v), c(3, 6)), rownames = FALSE, selection = "multiple", options = list(pageLength = 10, scrollX = TRUE, dom = "ftip")) })
+  .g_sel <- function() { i <- input$g_tbl_rows_selected; x <- gview(); if (!length(i)) { showNotification("Select rows first."); return(NULL) }; x[i] }
+  observeEvent(input$g_got, { w <- .g_sel(); if (!is.null(w)) .set_acc(w$item, "got it") })
+  observeEvent(input$g_req, { w <- .g_sel(); if (!is.null(w)) .set_acc(w$item, "requested") })
+  observeEvent(input$g_na, { w <- .g_sel(); if (!is.null(w)) .set_acc(w$item, "not available") })
+  observeEvent(input$g_reset, { w <- .g_sel(); if (!is.null(w)) .set_acc(w$item, "to get") })
+  output$g_surad <- downloadHandler(function() paste0("DietMiner_papers_to_request_", format(Sys.Date(), "%Y%m%d"), ".csv"), function(file) {
+    x <- gview(); i <- input$g_tbl_rows_selected; if (length(i)) x <- x[i] else x <- x[access %in% c("to get", "requested")]
+    fwrite(x[, .(Authors = authors, Year = year, Title = title, `Journal / publisher` = journal, DOI = doi, Link = ifelse(!is.na(doi), paste0("https://doi.org/", doi), landing_url),
+                 Status = access, Requested_by = input$person)], file, sep = ";") })
+  observeEvent(input$g_mail, { w <- .g_sel(); if (is.null(w)) return(); w <- w[1]
+    first <- trimws(strsplit(w$authors %||% "", "[;,]")[[1]][1]); if (is.na(first) || !nzchar(first)) first <- "author"
+    subj <- paste0("Request for a copy of your paper: ", substr(w$title, 1, 90))
+    body <- paste0("Dear Dr ", first, ",\n\n",
+      "I am compiling diet data of Mediterranean marine species for the trophic database of the iMARES group (ICM-CSIC, Barcelona), used in our Ecopath with Ecosim models. ",
+      "Your work would be very valuable for it, but we cannot access it through our library:\n\n",
+      w$authors, " (", w$year, "). ", w$title, ". ", w$journal %||% "", if (!is.na(w$doi)) paste0(". https://doi.org/", w$doi) else "", "\n\n",
+      "Would you be able to send me a PDF copy for research use? The data would be cited to your paper.\n\nThank you very much in advance.\n\nBest regards,\n",
+      input$person, "\niMARES, Institut de Ciencies del Mar (ICM-CSIC), Barcelona")
+    showModal(modalDialog(title = "E-mail to the author", size = "l", easyClose = TRUE,
+      .help("Find the corresponding author's e-mail on the paper's page (Open with CSIC access), then copy the text or open it in your mail program."),
+      textInput("g_mail_subj", "Subject", subj, width = "100%"), textAreaInput("g_mail_body", "Message", body, rows = 14, width = "100%"),
+      footer = tagList(tags$a(class = "btn btn-primary", href = paste0("mailto:?subject=", utils::URLencode(subj, reserved = TRUE), "&body=", utils::URLencode(body, reserved = TRUE)),
+                              "Open in my mail program"), actionButton("g_mail_req", "Mark as requested", class = "ms-1"), modalButton("Close"))))
+    session$userData$g_mail_item <- w$item })
+  observeEvent(input$g_mail_req, { it <- session$userData$g_mail_item; if (!is.null(it)) .set_acc(it, "requested"); removeModal() })
   ## --- template ---
   observe({
     p <- path.expand(input$tpl_path); if (!nzchar(p) || !file.exists(p)) return()
@@ -299,11 +384,34 @@ server <- function(input, output, session) {
   output$lib_tbl <- DT::renderDT(DT::datatable(lib(), selection = "single", rownames = FALSE, options = list(pageLength = 8, dom = "tp")))
   observeEvent(input$pdf_up, {
     for (i in seq_len(nrow(input$pdf_up))) {
-      id <- dm_source_id(input$pdf_up$name[i]); d <- file.path(LIB_DIR, id); dir.create(d, showWarnings = FALSE)
+      id <- dm_source_id(input$pdf_up$name[i]); last_id <- id; d <- file.path(LIB_DIR, id); dir.create(d, showWarnings = FALSE)
       file.copy(input$pdf_up$datapath[i], file.path(d, "source.pdf"))
       dm_save(d, list(meta = list(file = input$pdf_up$name[i], person = input$person), study = list(), records = data.table(), log = data.table()))
     }
-    rv$tick <- rv$tick + 1; showNotification(sprintf("%d source(s) added - select one and open it.", nrow(input$pdf_up)))
+    rv$tick <- rv$tick + 1
+    if (nrow(input$pdf_up) == 1) { .open(last_id); showNotification("PDF added and opened: go to 3 Extract.") }
+    else showNotification(sprintf("%d PDFs added - click one in the Library to open it.", nrow(input$pdf_up)))
+  })
+  observeEvent(input$pdf_dir_go, {
+    d0 <- path.expand(trimws(input$pdf_dir)); if (!nzchar(d0) || !dir.exists(d0)) return(showNotification("That folder does not exist.", type = "warning"))
+    .save_settings(pdf_dir = input$pdf_dir)
+    f <- list.files(d0, "\\.pdf$", full.names = TRUE, ignore.case = TRUE, recursive = TRUE); if (!length(f)) return(showNotification("No PDFs in that folder.", type = "warning"))
+    have <- unname(tools::md5sum(file.path(list.dirs(LIB_DIR, recursive = FALSE), "source.pdf"))); have <- have[!is.na(have)]
+    new <- f[!unname(tools::md5sum(f)) %in% have]; if (!length(new)) return(showNotification("All the PDFs of that folder are already in the library."))
+    tg <- isolate(togets()); matched <- 0L
+    withProgress(message = "Adding PDFs", value = 0, for (k in seq_along(new)) { incProgress(1 / length(new), detail = basename(new[k]))
+      id <- dm_source_id(basename(new[k])); d <- file.path(LIB_DIR, id); dir.create(d, showWarnings = FALSE); file.copy(new[k], file.path(d, "source.pdf"))
+      meta <- list(file = basename(new[k]), person = input$person)
+      tx <- paste(head(dm_page_text(new[k]), 2), collapse = " "); dd <- .dm_doi(regmatches(tx, regexpr("10\\.[0-9]{4,9}/[^[:space:]\"<>]+", tx)))
+      dd <- sub("[.,;)]+$", "", dd)
+      if (length(dd) && nrow(tg)) { w <- tg[!is.na(doi) & .dm_doi(doi) == dd][1]
+        if (nrow(w) && !is.na(w$item)) { matched <- matched + 1L
+          meta <- c(meta, list(doi = w$doi, title = w$title, year = w$year, url = paste0("https://doi.org/", w$doi),
+                               reference = trimws(sprintf("%s (%s) %s. %s. https://doi.org/%s", w$authors %||% "", w$year, w$title, w$journal %||% "", w$doi))))
+          .set_acc(w$item, "got it") } }
+      dm_save(d, list(meta = meta, study = list(), records = data.table(), log = data.table())) })
+    rv$tick <- rv$tick + 1
+    showNotification(sprintf("%d new PDF(s) added to the library%s.", length(new), if (matched) sprintf(" (%d matched to 'Papers to get')", matched) else ""), duration = 10)
   })
   .open <- function(id) {
     d <- file.path(LIB_DIR, id); s <- dm_load(d); if (is.null(s)) return()
@@ -314,6 +422,8 @@ server <- function(input, output, session) {
     updateTextInput(session, "m_url", value = m$url %||% st$doi_url %||% "")
     for (k in c("r0", "r1", "r2")) updateSelectInput(session, paste0("m_", k), selected = m[[paste0("region_", substr(k, 2, 2))]] %||% "")
   }
+  observeEvent(input$lib_tbl_rows_selected, { i <- input$lib_tbl_rows_selected; L <- lib()
+    if (length(i) && nrow(L) >= i && !identical(rv$src, L$id[i])) { .open(L$id[i]); showNotification(paste("Opened:", L$file[i])) } })
   observeEvent(input$open_src, { i <- input$lib_tbl_rows_selected; if (!length(i)) return(showNotification("Select a source first.")); .open(lib()$id[i]) })
   output$cur_src <- renderText(if (is.null(rv$src)) "No source open." else paste("Open:", rv$state$meta$file))
   .meta <- function() list(file = rv$state$meta$file, doi = rv$state$meta$doi, title = rv$state$meta$title, person = input$person, reference = input$m_reference, year = input$m_year, url = input$m_url,
@@ -327,8 +437,22 @@ server <- function(input, output, session) {
     if (!length(m)) showNotification("Ollama not reachable or no models: install Ollama and pull a model (e.g. ollama pull qwen2.5vl).", type = "warning", duration = 10)
     updateSelectInput(session, "ol_model", choices = m) })
   .key <- function() if (nzchar(input$cl_key)) input$cl_key else Sys.getenv("ANTHROPIC_API_KEY")
+  ## the user's own key, in ~/.Renviron (their home folder only)
+  key_tick <- reactiveVal(0)
+  output$key_status <- renderUI({ key_tick()
+    if (nzchar(Sys.getenv("ANTHROPIC_API_KEY"))) .help(tags$span(style = "color:#2e7d32", "\u2714 A key is saved on this computer: leave the box empty."))
+    else .help(tags$span(style = "color:#b26a00", "No key on this computer yet: paste your own key below and click 'Save my key on this computer', or use the local model (Ollama), which needs none.")) })
+  observeEvent(input$key_save, {
+    k <- trimws(input$cl_key); if (!nzchar(k)) return(showNotification("Paste your key in the box first.", type = "warning"))
+    if (!grepl("^sk-ant-", k)) return(showNotification("That does not look like an Anthropic key (it starts with sk-ant-).", type = "warning"))
+    dm_save_key(k); Sys.setenv(ANTHROPIC_API_KEY = k); updateTextInput(session, "cl_key", value = ""); key_tick(key_tick() + 1)
+    showNotification("Key saved on this computer (~/.Renviron). DietMiner will use it from now on.", type = "message") })
+  observeEvent(input$key_forget, { dm_save_key(NULL); Sys.unsetenv("ANTHROPIC_API_KEY"); key_tick(key_tick() + 1)
+    showNotification("Key removed from this computer.", type = "message") })
   observeEvent(input$go, {
-    if (is.null(rv$state)) return(showNotification("Open a source first (2 Sources).", type = "warning"))
+    if (is.null(rv$state)) { i <- input$lib_tbl_rows_selected; L <- lib()            # open the selected source, or the only one
+      if (length(i)) .open(L$id[i]) else if (nrow(L) == 1) .open(L$id[1]) }
+    if (is.null(rv$state)) return(showNotification("Open a source first: in 2 Sources select a PDF in the Library and click 'Open the selected source'.", type = "warning", duration = 10))
     if (input$engine == "ollama" && !nzchar(input$ol_model %||% "")) return(showNotification("Choose an Ollama model (List models).", type = "warning"))
     pdf <- .pdf(); pg <- dm_parse_pages(input$pages, dm_pages(pdf))
     withProgress(message = "Reading the source", value = 0, {
@@ -356,6 +480,7 @@ server <- function(input, output, session) {
     e <- res$log[ok == FALSE]
     showNotification(sprintf("%d record(s) read%s.", nrow(res$records), if (nrow(e)) paste0("; ", nrow(e), " request(s) failed: ", e$error[1]) else ""),
                      type = if (nrow(e)) "warning" else "message", duration = 10)
+    if (nrow(res$records)) .go_tab("4 Validate")
   })
   observeEvent(input$verify, {
     req(rv$state); r <- rv$state$records; if (!nrow(r)) return(showNotification("No records yet."))
@@ -370,6 +495,28 @@ server <- function(input, output, session) {
     tags$div(tags$h6("Study (as read)"), tags$pre(class = "dm-ev", paste(sprintf("%s: %s", names(st), vapply(st, function(x) paste(unlist(x), collapse = "; "), "")), collapse = "\n"))) })
   ## --- validation ---
   recs <- reactive({ r <- rv$state$records; if (is.null(r) || !nrow(r)) return(data.table()); r })
+  ## --- guide: where the user is and what to do next (shown on every tab) ---
+  .go_tab <- function(tab) bslib::nav_select("nav", tab, session = session)
+  guide <- reactive({
+    r <- recs(); L <- lib(); pend <- if (nrow(r)) sum(r$status == "pending") else 0L; acc <- if (nrow(r)) sum(r$status == "accepted") else 0L
+    keyless <- identical(input$engine, "claude") && !nzchar(Sys.getenv("ANTHROPIC_API_KEY")) && !nzchar(input$cl_key %||% "")
+    done <- c(db = !is.null(rv$ref), pdf = nrow(L) > 0, open = !is.null(rv$state), read = nrow(r) > 0, checked = nrow(r) > 0 && pend == 0, saved = acc > 0 && pend == 0)
+    n <- if (!done[["db"]]) list(i = 1, tab = "2 Sources", txt = "Choose the diet database: paste its path in 'Path to the database' (or click 'or upload it'). This tells DietMiner the species codes and regions.")
+      else if (!done[["pdf"]]) list(i = 2, tab = "2 Sources", txt = "Add a paper or report: click 'Add PDF(s)', or give a folder of PDFs. No PDF yet? Search for papers in 1 Find.")
+      else if (!done[["open"]]) list(i = 3, tab = "2 Sources", txt = "Click a paper in the Library table to open it.")
+      else if (!done[["read"]] && keyless) list(i = 4, tab = "3 Extract", txt = "Paste your own API key and click 'Save my key on this computer' (once), or choose 'Local model (Ollama)'. Then click Extract.")
+      else if (!done[["read"]]) list(i = 4, tab = "3 Extract", txt = paste0("Click the green Extract button to read '", rv$state$meta$file %||% "the paper", "' with AI. It takes a minute or two."))
+      else if (!done[["checked"]]) list(i = 5, tab = "4 Validate", txt = sprintf("Check the %d records waiting: click a row to see its page, correct what is wrong, then 'Accept all without errors' and fix or reject the red ones.", pend))
+      else list(i = 6, tab = "5 Export", txt = "Done with this paper. Download the records, or click 'Add accepted records to the database'. Then open the next paper in 2 Sources.")
+    list(done = done, next_step = n) })
+  output$guide <- renderUI({ g <- guide(); d <- g$done; n <- g$next_step
+    lab <- c("1 Database", "2 Add PDF", "3 Open it", "4 Extract", "5 Check", "6 Export")
+    st <- vapply(seq_along(lab), function(k) if (k == n$i) "now" else if (k < n$i || d[[k]]) "done" else "", "")
+    tags$div(class = "dm-guide",
+      tags$div(class = "dm-steps", lapply(seq_along(lab), function(k) tags$span(class = paste("dm-step", st[k]), paste0(if (st[k] == "done") "\u2714 " else "", lab[k])))),
+      tags$div(class = "dm-next", tags$b("Next: "), n$txt, " ",
+        if (!identical(input$nav, n$tab)) actionButton("guide_go", paste0("Go to ", sub("^[0-9] ", "", n$tab), " \u2192"), class = "btn-sm btn-primary ms-2"))) })
+  observeEvent(input$guide_go, .go_tab(guide()$next_step$tab))
   view <- reactive({ r <- copy(recs()); if (!nrow(r)) return(r)
     f <- input$f_sev; if (f %in% c("error", "warn", "ok")) r <- r[severity == f] else if (f == "pending") r <- r[status == "pending"]
     for (k in setdiff(SHOW_COLS, names(r))) set(r, j = k, value = NA); r[, SHOW_COLS, with = FALSE] })
@@ -475,12 +622,44 @@ server <- function(input, output, session) {
     m <- .meta(); r <- xr(); dm_export_xlsx(file, .de(r, rv$state$study, m), dm_new_codes(r), .ref_row(m), rv$state$log %||% data.table(), dm_details(r), .sheet()) })
   output$dl_csv <- downloadHandler(function() paste0("DATA_ENTRY_", .file_base(), ".csv"), function(file)
     fwrite(.de(xr(), rv$state$study, .meta()), file, sep = ";", dec = ","))
-  output$dl_all <- downloadHandler(function() paste0("DATA_ENTRY_all_sources_", format(Sys.Date(), "%Y%m%d"), ".xlsx"), function(file) {
+  ## accepted records of every source in the library
+  .all_parts <- function() {
     parts <- lapply(list.dirs(LIB_DIR, recursive = FALSE), function(d) { s <- dm_load(d); if (is.null(s) || !nrow(s$records %||% data.table())) return(NULL)
       r <- s$records[status == "accepted" & !is_subtotal %in% TRUE & severity != "error"]; if (!nrow(r)) return(NULL)
       m <- modifyList(s$meta %||% list(), list(curator = input$curator))
       list(de = .de(r, s$study, m), nc = dm_new_codes(r), ref = .ref_row(m), log = cbind(source = basename(d), s$log), det = cbind(source = basename(d), dm_details(r))) })
-    parts <- Filter(Negate(is.null), parts)
+    Filter(Negate(is.null), parts)
+  }
+  .all_rows <- function() { p <- .all_parts(); if (!length(p)) data.table() else rbindlist(lapply(p, `[[`, "de"), fill = TRUE) }
+  output$dl_all_csv <- downloadHandler(function() paste0(.sheet(), "_all_sources_", format(Sys.Date(), "%Y%m%d"), ".csv"),
+    function(file) fwrite(.all_rows(), file, sep = ";", dec = ","))
+  .db_path <- function() path.expand(input$tpl_path %||% "")
+  output$dl_db_rows <- downloadHandler(function() paste0("Diets_data_to_add_", format(Sys.Date(), "%Y%m%d"), ".csv"), function(file) {
+    rows <- .all_rows(); p <- .db_path()
+    if (nrow(rows) && file.exists(p) && !identical(tolower(tools::file_ext(p)), "xlsx")) {
+      i <- tryCatch(dm_append_database(p, rows, write = FALSE), error = function(e) NULL)
+      if (!is.null(i)) { rows <- rows[!.dm_ntitle(Reference) %in% .dm_ntitle(i$skipped_refs)]; if ("ID" %in% names(rows) && nrow(rows)) rows[, ID := i$first_id + seq_len(.N) - 1L] }
+    }
+    fwrite(rows, file, na = "") })
+  observeEvent(input$db_add, {
+    p <- .db_path(); if (!nzchar(p) || !file.exists(p)) return(showNotification("Give the diet database in 2 Sources first.", type = "warning"))
+    i <- tryCatch(dm_append_database(p, .all_rows(), write = FALSE), error = function(e) { showNotification(conditionMessage(e), type = "error", duration = 15); NULL })
+    if (is.null(i)) return()
+    if (!i$n_new) return(showModal(modalDialog(title = "Nothing new to add", sprintf("All %d accepted records are from references already in the database.", i$n_skipped), easyClose = TRUE)))
+    if (!i$kind %in% c("csv", "sqlite")) return(showNotification("DietMiner cannot write into an Access file on this computer: click 'Rows to add to Diets_data (.csv)' and append them in Access, or give the CSV folder in 2 Sources.", type = "warning", duration = 15))
+    showModal(modalDialog(title = "Add to the diet database?",
+      tags$p(sprintf("%d records from %d reference(s) will be added to Diets_data (IDs from %d), in %s.", i$n_new, i$n_refs, i$first_id, p)),
+      if (i$n_skipped) tags$p(sprintf("%d records left out: their reference is already in the database.", i$n_skipped)),
+      tags$p("A copy of Diets_data as it is now goes to backups/ first."),
+      footer = tagList(modalButton("Cancel"), actionButton("db_add_ok", "Add them", class = "btn-primary"))))
+  })
+  observeEvent(input$db_add_ok, { removeModal()
+    i <- tryCatch(dm_append_database(.db_path(), .all_rows(), write = TRUE), error = function(e) { showNotification(conditionMessage(e), type = "error", duration = 15); NULL })
+    if (is.null(i)) return()
+    r <- tryCatch(dm_read_database(.db_path()), error = function(e) NULL); if (!is.null(r)) rv$ref <- r
+    showNotification(sprintf("%d records added to %s.", i$n_new, basename(i$file)), type = "message", duration = 10) })
+  output$dl_all <- downloadHandler(function() paste0("DATA_ENTRY_all_sources_", format(Sys.Date(), "%Y%m%d"), ".xlsx"), function(file) {
+    parts <- .all_parts()
     dm_export_xlsx(file, rbindlist(lapply(parts, `[[`, "de"), fill = TRUE), unique(rbindlist(lapply(parts, `[[`, "nc"), fill = TRUE), by = "Valid_code"),
                    rbindlist(lapply(parts, `[[`, "ref"), fill = TRUE), rbindlist(lapply(parts, `[[`, "log"), fill = TRUE),
                    rbindlist(lapply(parts, `[[`, "det"), fill = TRUE), .sheet()) })
