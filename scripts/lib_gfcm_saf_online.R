@@ -219,6 +219,38 @@ gfcm_saf_parse_words <- function(words, ref_year) {
   dt <- data.table(year = vapply(best$rows, function(w) as.integer(w$text[1]), 1L),
                    biomass = vapply(best$rows, pick, 1, ci = best$ci),
                    catches = vapply(best$rows, pick, 1, ci = ci_c))
+  ## Fishing mortality: the F column of the same summary table (F, Fbar,
+  ## "F ages 0-2", F between F_lower and F_upper), else of another table of
+  ## the form with years as rows; reference points (F0.1, Fmsy, F/Fmsy,
+  ## F factor) and confidence bounds are not taken. Values outside 0-6 are
+  ## dropped (a misread column).
+  fpat <- "(^|[^A-Za-z])F($|[^A-Za-z/]|bar)|[Ff] ?bar|fishing mortality"
+  fbad <- paste0(bad, "|F ?0[.,]1|Fmsy|F ?/|factor|Fcrash|target|limit|at age")
+  fcol <- function(lab) { j <- which(grepl(fpat, lab, perl = TRUE) & !grepl(fbad, lab, ignore.case = TRUE))
+    if (!length(j)) return(NA_integer_); jb <- j[grepl("bar", lab[j], ignore.case = TRUE)]; if (length(jb)) jb[1] else j[1] }
+  pick_in <- function(w, cc, ci, spc) {
+    if (is.na(ci)) return(NA_real_)
+    w <- w[-1]; v <- .saf_num(w$text); w <- w[!is.na(v)]; v <- v[!is.na(v)]
+    if (!length(v)) return(NA_real_)
+    d <- abs(w$x + w$width / 2 - cc[ci]); j <- which.min(d)
+    if (d[j] < spc * 0.6) v[j] else NA_real_
+  }
+  f_label <- NA_character_; dt[, F := NA_real_]
+  ci_f <- fcol(best$lab)
+  if (!is.na(ci_f)) {
+    dt[, F := vapply(best$rows, pick_in, 1, cc = best$cc, ci = ci_f, spc = sp)]; f_label <- best$lab[ci_f]
+  } else for (c in cands) {
+    if (grepl("survey|forecast|scenario|projection|short.?term", c$cap, ignore.case = TRUE)) next
+    cf <- fcol(c$lab); if (is.na(cf)) next
+    spc <- if (length(c$cc) > 1) min(diff(c$cc)) else 50
+    fy <- data.table(year = vapply(c$rows, function(w) as.integer(w$text[1]), 1L), F = vapply(c$rows, pick_in, 1, cc = c$cc, ci = cf, spc = spc))
+    fy <- fy[!duplicated(year)]
+    if (sum(is.finite(fy$F)) < 5) next
+    dt[fy, on = "year", F := i.F]; f_label <- paste0(c$lab[cf], " (page ", c$page, ")"); break
+  }
+  dt[!is.finite(F) | F <= 0 | F > 6, F := NA_real_]
+  if (sum(is.finite(dt$F)) < 3) { dt[, F := NA_real_]; f_label <- NA_character_ }
+  if (!is.na(f_label) && nchar(f_label) > 30) f_label <- sub("^.*\\. ", "", f_label)   # keep the column name, not the table caption
   ## units: tonnes unless the label says kg or thousand tonnes
   if (grepl("\\(kg\\)|\\bkg\\b", label, ignore.case = TRUE)) dt[, biomass := biomass / 1000]
   if (grepl("000 ?t|thousand t|'000", label, ignore.case = TRUE)) dt[, biomass := biomass * 1000]
@@ -228,7 +260,7 @@ gfcm_saf_parse_words <- function(words, ref_year) {
              if (nb < 5) "fewer than 5 values",
              if (is.finite(last) && last < ref_year - 2) paste0("last year ", last, " < reference year - 2"))
   list(status = if (length(flags)) paste0("check: ", paste(flags, collapse = "; ")) else "ok",
-       data = dt[is.finite(biomass) & biomass > 0], page = best$page, label = label, type = best$type)
+       data = dt[is.finite(biomass) & biomass > 0], page = best$page, label = label, type = best$type, f_label = f_label)
 }
 gfcm_saf_parse_pdf <- function(pdf, ref_year) {
   ## poppler prints harmless "PDF error: Bad annotation destination" lines
@@ -245,6 +277,39 @@ gfcm_saf_parse_pdf <- function(pdf, ref_year) {
   gfcm_saf_parse_words(words, ref_year)
 }
 
+## --- F (fishing mortality) for a table written before F was read --------
+## Tables written by an older version of this script have no F column. F is
+## read here from the PDFs already downloaded to GFCM_SAF/pdf/ (no internet
+## needed) and added by stock and year. Rows from the hand-transcribed table
+## and RAM Legacy keep F empty (their catch/biomass gives the harvest rate).
+gfcm_saf_add_F <- function(all_path) {
+  if (is.null(all_path) || !file.exists(all_path)) return(all_path)
+  d <- fread(all_path, encoding = "UTF-8")
+  if ("F" %in% names(d) && "F_label" %in% names(d)) return(all_path)
+  if (!requireNamespace("pdftools", quietly = TRUE)) return(all_path)
+  pdf_dir <- file.path(dirname(all_path), "pdf")
+  st <- unique(d[source == "GFCM SAF (online)" & nzchar(url), .(stock_key, ref_year, url)])
+  got <- list(); labs <- list()
+  for (i in seq_len(nrow(st))) {
+    f <- file.path(pdf_dir, basename(st$url[i]))
+    if (!file.exists(f)) next
+    r <- tryCatch(gfcm_saf_parse_pdf(f, st$ref_year[i]), error = function(e) NULL)
+    if (is.null(r) || is.null(r$data) || !"F" %in% names(r$data) || !any(is.finite(r$data$F))) next
+    got[[length(got) + 1]] <- r$data[is.finite(F), .(stock_key = st$stock_key[i], year, F)]
+    labs[[st$stock_key[i]]] <- r$f_label
+  }
+  d[, `:=`(F = NA_real_, F_label = NA_character_)]
+  if (length(got)) {
+    g <- unique(rbindlist(got), by = c("stock_key", "year"))
+    d[g, on = c("stock_key", "year"), F := i.F]
+    d[data.table(stock_key = names(labs), lab = unlist(labs)), on = "stock_key", F_label := i.lab]
+  }
+  fwrite(d, all_path)
+  message("[GFCM SAF] F (fishing mortality) added from the local PDFs for ", d[is.finite(F), uniqueN(stock_key)], " stock(s) - ", all_path)
+  all_path
+}
+
+
 ## --- main ----------------------------------------------------------------
 ## Returns the path of gfcm_saf_stock_assessments_ALL.csv, or NULL (offline
 ## with no earlier download, or nothing readable): the caller then uses RAM Legacy.
@@ -253,7 +318,7 @@ update_gfcm_saf_assessments <- function(pcloud_dir, review_dir, model_gsas, asfi
   saf_dir <- file.path(pcloud_dir, "data/fisheries/GFCM_SAF")
   all_path <- file.path(saf_dir, "gfcm_saf_stock_assessments_ALL.csv")
   hand_path <- file.path(saf_dir, "gfcm_saf_stock_assessments.csv")
-  if (!isTRUE(update) && file.exists(all_path)) { message("[GFCM SAF] GFCM_SAF_UPDATE = FALSE - using ", all_path); return(all_path) }
+  if (!isTRUE(update) && file.exists(all_path)) { message("[GFCM SAF] GFCM_SAF_UPDATE = FALSE - using ", all_path); return(gfcm_saf_add_F(all_path)) }
   if (!requireNamespace("pdftools", quietly = TRUE) || !requireNamespace("xml2", quietly = TRUE)) {
     message("[GFCM SAF] packages pdftools/xml2 missing (run install_packages.R) - ",
             if (file.exists(all_path)) "using the last downloaded table." else "falling back to RAM Legacy.")
@@ -262,7 +327,7 @@ update_gfcm_saf_assessments <- function(pcloud_dir, review_dir, model_gsas, asfi
   lst <- tryCatch(gfcm_saf_list_online(), error = function(e) { message("[GFCM SAF] could not list the GFCM website (", conditionMessage(e), ")"); NULL })
   if (is.null(lst) || !nrow(lst)) {
     message("[GFCM SAF] offline - ", if (file.exists(all_path)) "using the last downloaded table." else "falling back to RAM Legacy.")
-    return(if (file.exists(all_path)) all_path else NULL)
+    return(if (file.exists(all_path)) gfcm_saf_add_F(all_path) else NULL)
   }
   ## Which kinds of files GFCM publishes next to the SAF PDFs (e.g. the STAR
   ## Excel tables, which could be read directly instead of the PDFs):
@@ -291,7 +356,7 @@ update_gfcm_saf_assessments <- function(pcloud_dir, review_dir, model_gsas, asfi
            paste("ram:", if (file.exists(ram_path)) unname(tools::md5sum(ram_path)) else "none"), sort(saf$name))
   if (file.exists(all_path) && file.exists(list_path) && identical(readLines(list_path, warn = FALSE), sig)) {
     message("[GFCM SAF] no new SAF on the GFCM website for these GSAs since the last read - using ", all_path)
-    return(all_path)
+    return(gfcm_saf_add_F(all_path))
   }
   message("[GFCM SAF] ", nrow(lst), " files online; ", nrow(saf), " SAF(s) of ", uniqueN(saf$stock_key), " stock(s) inside GSAs ",
           paste(model_gsas, collapse = ","), ".")
@@ -313,7 +378,8 @@ update_gfcm_saf_assessments <- function(pcloud_dir, review_dir, model_gsas, asfi
                                                  last_year = if (is.null(r$data) || !nrow(r$data)) NA_integer_ else max(r$data$year), url = s$url)
       if (identical(r$status, "ok")) {
         res[[k]] <- r$data[, `:=`(stock_key = k, code = s$code, gsa = s$gsa, ref_year = s$ref_year, biomass_type = r$type,
-                                  column = r$label, page = r$page, url = s$url, group = s$group)]
+                                  column = r$label, page = r$page, url = s$url, group = s$group,
+                                  F_label = if (is.null(r$f_label)) NA_character_ else r$f_label)]
         break
       }
     }
@@ -351,7 +417,7 @@ update_gfcm_saf_assessments <- function(pcloud_dir, review_dir, model_gsas, asfi
                                 catches, landings = NA_real_, landings_flag = NA_character_, model = NA_character_, ref_year,
                                 reference = paste0("GFCM Stock Assessment Form: ", species, " in GSA ", gsub(",", "-", gsa), ", reference year ",
                                                    ref_year, " (column '", column, "', page ", page, "; read automatically from the PDF)"),
-                                url, use_for_biomass, parse_status = "ok")]
+                                url, use_for_biomass, parse_status = "ok", F, F_label)]
   ## hand-transcribed rows for stocks with no usable PDF table
   if (file.exists(hand_path)) {
     hand <- fread(hand_path, encoding = "UTF-8")

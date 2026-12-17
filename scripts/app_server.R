@@ -2263,6 +2263,7 @@ makeActiveBinding(".plot_dir", function() if (!is.na(.out_dir)) file.path(.out_d
                 "Effort by fleet"     = "fisheries/05_effort_by_country_fleet.png",
                 "P/B vs Q/B"          = "validation/fg_pb_qb_scatter.png",
                 "F by FG"             = "validation/F_by_fg.png",
+                "F vs assessments"    = "validation/12e_F_vs_stock_assessment.png",
                 "F by country"        = "validation/12b_F_by_country.png",
                 "F by fleet"          = "validation/12c_F_by_fleet.png",
                 "F: catch vs biomass" = "validation/12d_F_catch_vs_biomass.png",

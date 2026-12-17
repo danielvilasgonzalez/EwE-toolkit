@@ -1445,6 +1445,174 @@ validation_plots[["12d_F_catch_vs_biomass"]] <- tryCatch({
     theme_minimal(base_size = 8) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R plot] Catch vs biomass skipped - ", conditionMessage(e)); NULL })
 
+## (a5) Our F compared with the F of the single-stock assessments, by
+## species and year: how far the model's fishing mortality is from what the
+## stock assessments report.
+##   Ours:  F_s,y = C_s,y / B_s,y
+##          C_s,y = landings + discards of species s in year y, whole model
+##                  area (t; catch_species_by_fg_year.csv, 02; FAO names
+##                  matched to scientific names with the ASFIS list)
+##          B_s,y = sum over the FGs of s of B_f,y x p_s,f x A_model
+##                  B_f,y = FG biomass with q (t/km2; fg_biomass_q_by_year.csv)
+##                  p_s,f = share of s in the FG biomass (prop_with_q,
+##                          fg_species_biomass_q.csv; constant over years)
+##                  A_model = sum of model_area_by_gsa.csv (km2)
+##   Stock assessments (gfcm_saf_stock_assessments_ALL.csv, 01b; RAM Legacy
+##   F for the stocks filled from RAM Legacy):
+##          Fbar   = the assessment's F over its age range (instantaneous,
+##                   F_label says which ages), combined over the stocks of
+##                   the species used in the model, weighted by biomass
+##          SA C/B = the assessment's own catch / biomass (summed over the
+##                   same stocks): a harvest rate like ours, so the most
+##                   like-for-like comparison. Where the assessment gives
+##                   SSB only, C/SSB is higher than C / total biomass.
+## Differences to expect even when both are right: Fbar is for the fully
+## selected ages only (higher than C/B); the stocks do not cover the whole
+## model area (SA_area_share); ours spreads the FG catch over the FG
+## biomass seen by the survey.
+## Written to F_vs_stock_assessment.csv (species x year) and
+## F_vs_stock_assessment_by_stock.csv (stock x year).
+F_VS_SA <- NULL
+validation_plots[["12e_F_vs_stock_assessment"]] <- tryCatch({
+  sap <- file.path(pcloud_dir, "data/fisheries/GFCM_SAF/gfcm_saf_stock_assessments_ALL.csv")
+  cp <- file.path(out_dir, "fisheries", "catch_species_by_fg_year.csv")
+  bp <- file.path(out_dir, "biomass", "fg_biomass_q_by_year.csv")
+  pp <- file.path(out_dir, "biomass", "fg_species_biomass_q.csv")
+  ap <- file.path(out_dir, "biomass", "model_area_by_gsa.csv")
+  for (f in c(sap, cp, bp, pp, ap)) if (!file.exists(f)) stop(basename(f), " not found")
+  asf <- head(list.files(file.path(pcloud_dir, "data"), pattern = "^ASFIS_sp.*\\.csv$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE), 1)
+  if (!length(asf)) stop("ASFIS species list (ASFIS_sp_*.csv) not found under data/ - needed to match catch names to species")
+  .num <- function(v) if (is.numeric(v)) v else suppressWarnings(as.numeric(sub(",", ".", v, fixed = TRUE)))
+  .gsas <- function(g) { v <- suppressWarnings(as.numeric(trimws(unlist(strsplit(as.character(g), "[,;_-]"))))); floor(v[is.finite(v)]) }
+  ## F for tables written before F was read (PDFs already downloaded, offline)
+  .lib <- file.path(git_dir, "scripts", "lib_gfcm_saf_online.R")
+  if (!exists("gfcm_saf_add_F", mode = "function") && file.exists(.lib)) source(.lib, local = TRUE)
+  if (exists("gfcm_saf_add_F", mode = "function")) tryCatch(gfcm_saf_add_F(sap), error = function(e) message("[F vs SA] F not added to the SAF table: ", conditionMessage(e)))
+
+  ## --- ours
+  ma <- fread(ap)[, .(GSA = as.integer(GSA), area_km2 = .num(area_km2))]
+  A_model <- sum(ma$area_km2, na.rm = TRUE)
+  nm <- unique(fread(asf, encoding = "UTF-8", select = c("English_name", "Scientific_Name"))[nzchar(English_name)], by = "English_name")
+  ct <- fread(cp, encoding = "UTF-8")
+  ct[, C := rowSums(cbind(.num(Landings_t), .num(Discards_t)), na.rm = TRUE)]
+  ct <- merge(ct, nm, by.x = "Species", by.y = "English_name")
+  ct <- ct[, .(C_t = sum(C)), by = .(species = Scientific_Name, FG_num, Year)]
+  pr <- fread(pp, encoding = "UTF-8", select = c("FG_num", "FG_name", "Species", "prop_with_q"))[, .(FG_num, FG_name, species = Species, p = .num(prop_with_q))]
+  by <- fread(bp, select = c("FG_num", "Year", "B_with_q"))[, .(B = mean(.num(B_with_q), na.rm = TRUE)), by = .(FG_num, Year)]
+
+  ## --- stock assessments
+  sa <- fread(sap, encoding = "UTF-8")
+  for (v in c("F", "F_label")) if (!v %in% names(sa)) sa[, (v) := NA]
+  sa <- sa[use_for_biomass %in% TRUE]
+  sa[, `:=`(F = .num(F), catches = .num(catches), biomass = .num(biomass), year = as.integer(year))]
+  ## RAM Legacy F for the stocks taken from RAM Legacy
+  rd <- list.files(file.path(pcloud_dir, "data/fisheries/STAR_RAMLegacy/ram_legacy_cache"), "^DBdata\\.RData$", recursive = TRUE, full.names = TRUE)
+  if (length(rd) && any(grepl("RAM", sa$source))) tryCatch({
+    e <- new.env(); load(rd[1], envir = e)
+    tv <- as.data.table(e$timeseries_values_views)[is.finite(F), .(stock_key = stockid, year = as.integer(year), F_ram = F)]
+    sa[tv, on = c("stock_key", "year"), `:=`(F = fifelse(is.finite(F), F, i.F_ram))]
+    sa[grepl("RAM", source) & is.finite(F) & (is.na(F_label) | F_label == ""), F_label := "RAM Legacy F"]
+  }, error = function(e) message("[F vs SA] RAM Legacy F not read: ", conditionMessage(e)))
+  sa <- sa[species %in% ct$species & (is.finite(F) | (is.finite(catches) & is.finite(biomass) & biomass > 0))]
+  if (!nrow(sa)) stop("no assessed stock with F or catch/biomass for a species in the catch")
+  sa[, HR := fifelse(is.finite(catches) & is.finite(biomass) & biomass > 0, catches / biomass, NA_real_)]
+  sa[, area_share := vapply(gsa, function(g) sum(ma[GSA %in% .gsas(g), area_km2]) / A_model, 1)]
+
+  ## our F for the assessed species
+  sp_fg <- merge(pr[species %in% sa$species & is.finite(p) & p > 0], by, by = "FG_num", allow.cartesian = TRUE)
+  b_sp <- sp_fg[, .(B_t = sum(B * p) * A_model, FGs = paste(unique(paste0(FG_num, " ", FG_name)), collapse = ", ")), by = .(species, Year)]
+  ours <- merge(ct[species %in% sa$species, .(C_t = sum(C_t)), by = .(species, Year)], b_sp, by = c("species", "Year"))
+  ours[, F_ours := C_t / B_t]
+  ours <- ours[is.finite(F_ours)]
+  if (!nrow(ours)) stop("no catch with a biomass for the assessed species")
+
+  ## per stock
+  st <- merge(sa[, .(species, stock_key, gsa, Year = year, F_SA = F, F_label, SA_catch_t = catches, SA_biomass_t = biomass,
+                     biomass_type, SA_C_over_B = HR, SA_area_share = area_share, source)],
+              ours[, .(species, Year, F_ours)], by = c("species", "Year"), all.x = TRUE)
+  st[, `:=`(ratio_vs_Fbar = F_ours / F_SA, ratio_vs_SA_C_over_B = F_ours / SA_C_over_B)]
+  fwrite(st[order(species, stock_key, Year)], file.path(csv_out_dir, "F_vs_stock_assessment_by_stock.csv"))
+  ## per species: stocks combined (Fbar weighted by biomass; C/B as sums)
+  agg <- sa[, .(SA_Fbar = if (any(is.finite(F))) weighted.mean(F[is.finite(F)], fifelse(is.finite(biomass[is.finite(F)]), biomass[is.finite(F)], 1)) else NA_real_,
+                SA_C_over_B = if (any(is.finite(HR))) sum(catches[is.finite(HR)]) / sum(biomass[is.finite(HR)]) else NA_real_,
+                n_stocks = uniqueN(stock_key), stocks = paste(sort(unique(stock_key)), collapse = ", "),
+                SA_area_share = sum(unique(data.table(stock_key, area_share))$area_share),
+                biomass_type = paste(sort(unique(na.omit(biomass_type[nzchar(biomass_type)]))), collapse = "/")), by = .(species, Year = year)]
+  res <- merge(ours, agg, by = c("species", "Year"), all = TRUE)
+  res[, `:=`(ratio_vs_Fbar = F_ours / SA_Fbar, ratio_vs_SA_C_over_B = F_ours / SA_C_over_B)]
+  res <- res[species %in% res[is.finite(ratio_vs_Fbar) | is.finite(ratio_vs_SA_C_over_B), unique(species)]]
+  fwrite(res[order(species, Year), .(species, FGs, Year, catch_t = C_t, biomass_t = B_t, F_ours, SA_Fbar, SA_C_over_B, biomass_type,
+                                     n_stocks, stocks, SA_area_share, ratio_vs_Fbar, ratio_vs_SA_C_over_B)],
+         file.path(csv_out_dir, "F_vs_stock_assessment.csv"))
+  sm <- res[, .(years = sum(is.finite(ratio_vs_Fbar) | is.finite(ratio_vs_SA_C_over_B)),
+                median_ratio_vs_Fbar = median(ratio_vs_Fbar[is.finite(ratio_vs_Fbar)]),
+                median_ratio_vs_SA_C_over_B = median(ratio_vs_SA_C_over_B[is.finite(ratio_vs_SA_C_over_B)])), by = species]
+  message("[06_diagnostics.R] F vs stock assessments (median of our F / assessment, over the years both exist):\n  ",
+          paste(sprintf("%s: x%.2g vs Fbar, x%.2g vs assessment C/B (%d yr)", sm$species, sm$median_ratio_vs_Fbar,
+                        sm$median_ratio_vs_SA_C_over_B, sm$years), collapse = "\n  "),
+          "\n  -> F_vs_stock_assessment.csv, F_vs_stock_assessment_by_stock.csv")
+  F_VS_SA <- list(res = res, st = st, sm = sm)
+
+  ## plot: one panel per species
+  res[, lab := paste0(species, "\n", n_stocks[which.max(n_stocks)], " stock(s), ",
+                      round(100 * max(SA_area_share, na.rm = TRUE)), "% of model area"), by = species]
+  lv <- res[, .(m = max(F_ours, SA_Fbar, na.rm = TRUE)), by = .(species, lab)][order(species)]$lab
+  res[, lab := factor(lab, levels = lv)]
+  dl <- melt(res, id.vars = c("lab", "Year"), measure.vars = c("F_ours", "SA_Fbar", "SA_C_over_B"), variable.name = "what", value.name = "F")[is.finite(F) & F > 0]
+  dl[, what := factor(what, levels = c("F_ours", "SA_Fbar", "SA_C_over_B"),
+                      labels = c("This model: catch / biomass", "Stock assessment: Fbar", "Stock assessment: catch / biomass"))]
+  st[, lab := res$lab[match(species, res$species)]]
+  y0 <- min(res[is.finite(F_ours), Year]) - 5               # the years of our catch series (RAM Legacy goes back to the 1940s)
+  dl <- dl[Year >= y0]; st <- st[Year >= y0]
+  ggplot(dl, aes(Year, F, colour = what, linetype = what)) +
+    geom_line(data = st[is.finite(F_SA) & F_SA > 0 & !is.na(lab)], aes(Year, F_SA, group = stock_key), inherit.aes = FALSE,
+              colour = "grey70", linewidth = 0.4) +
+    geom_line(linewidth = 1) + geom_point(size = 1.2) +
+    scale_y_log10(labels = function(x) format(x, scientific = FALSE, drop0trailing = TRUE, trim = TRUE)) +
+    scale_x_continuous(breaks = function(l) seq(ceiling(l[1] / 10) * 10, floor(l[2] / 10) * 10, by = 10), expand = expansion(mult = 0.02)) +
+    scale_colour_manual(values = c("#c0392b", "black", "#2471a3")) +
+    scale_linetype_manual(values = c("solid", "solid", "22")) +
+    facet_wrap(~ lab, ncol = 3, scales = "free_y") +
+    labs(title = "Fishing mortality: this model vs single-stock assessments",
+         subtitle = paste0("Grey: Fbar of each assessed stock. Black and blue: the stocks used in the model combined ",
+                           "(Fbar weighted by biomass).\nLog scale. Table: validation/F_vs_stock_assessment.csv"),
+         x = NULL, y = "F (per year)", colour = NULL, linetype = NULL) +
+    theme_bw(base_size = 13) +
+    theme(legend.position = "bottom", strip.text = element_text(size = 11, face = "italic"),
+          strip.background = element_rect(fill = "grey95"), panel.grid.minor = element_blank(),
+          plot.background = element_rect(fill = "white", colour = NA))
+}, error = function(e) { message("[06_diagnostics.R plot] F vs stock assessment skipped - ", conditionMessage(e)); NULL })
+
+## (a6) Same comparison as one number per species and year: our F divided
+## by the assessment value (1 = same; 0.5-2 shaded). Points: years.
+validation_plots[["12f_F_ratio_vs_stock_assessment"]] <- tryCatch({
+  if (!exists("F_VS_SA") || is.null(F_VS_SA)) stop("F vs stock assessment not computed")
+  r <- melt(F_VS_SA$res, id.vars = c("species", "Year"), measure.vars = c("ratio_vs_Fbar", "ratio_vs_SA_C_over_B"),
+            variable.name = "vs", value.name = "ratio")[is.finite(ratio) & ratio > 0]
+  r[, vs := factor(vs, levels = c("ratio_vs_SA_C_over_B", "ratio_vs_Fbar"),
+                   labels = c("vs assessment catch / biomass", "vs assessment Fbar"))]
+  o <- r[, .(m = median(ratio)), by = species][order(m)]$species
+  r[, species := factor(species, levels = o)]
+  md <- r[, .(ratio = median(ratio)), by = .(species, vs)]
+  ggplot(r, aes(ratio, species, colour = vs)) +
+    annotate("rect", xmin = 0.5, xmax = 2, ymin = -Inf, ymax = Inf, fill = "grey90") +
+    geom_vline(xintercept = 1, linewidth = 0.6) +
+    geom_point(position = position_dodge(width = 0.6), alpha = 0.45, size = 1.8) +
+    geom_point(data = md, position = position_dodge(width = 0.6), shape = 23, size = 4, fill = "white", stroke = 1.2) +
+    scale_x_log10(labels = function(x) format(x, scientific = FALSE, drop0trailing = TRUE, trim = TRUE)) +
+    scale_colour_manual(values = c("#2471a3", "black")) +
+    labs(title = "How far is our F from the stock assessments?",
+         subtitle = "Our F / assessment value, one point per year; diamond = median.\n1 = same; shaded: within a factor of 2. Log scale",
+         x = "Our F / stock assessment", y = NULL, colour = NULL) +
+    theme_bw(base_size = 13) +
+    theme(legend.position = "bottom", axis.text.y = element_text(face = "italic"), panel.grid.minor = element_blank(),
+          plot.background = element_rect(fill = "white", colour = NA))
+}, error = function(e) { message("[06_diagnostics.R plot] F ratio vs stock assessment skipped - ", conditionMessage(e)); NULL })
+.add_summary_row("F vs single-stock assessments: species with median our F / assessment C/B outside 0.5-2 (F_vs_stock_assessment.csv)",
+                 file.path(csv_out_dir, "F_vs_stock_assessment.csv"),
+                 if (!exists("F_VS_SA") || is.null(F_VS_SA)) NA_integer_ else
+                   F_VS_SA$sm[is.finite(median_ratio_vs_SA_C_over_B) & (median_ratio_vs_SA_C_over_B < 0.5 | median_ratio_vs_SA_C_over_B > 2), .N])
+
 ## (b) Time series assessment: every Ecosim_ts series (biomass B_, catch L_,
 ## effort...) described by years with data, first/last year, longest gap,
 ## coefficient of variation CV = sd/mean, and the largest year-to-year jump
@@ -2607,6 +2775,11 @@ if (length(validation_plots) == 0) {
     if (nm %in% c("15d_all_models_B", "15d_all_models_PB", "15d_all_models_QB")) {   # patchwork point plot + table: own sizes
       n_rows <- tryCatch(length(p_save[[1]]$scales$get_scales("y")$limits), error = function(e) 70L)
       ht <- max(6, 0.17 * n_rows + 2.2); wd <- 12; readable <- FALSE
+    }
+    if (nm %in% c("12e_F_vs_stock_assessment", "12f_F_ratio_vs_stock_assessment")) {   # height grows with the number of species
+      n_sp <- tryCatch(if (nm == "12e_F_vs_stock_assessment") length(unique(p_save$data$lab)) else length(unique(p_save$data$species)), error = function(e) 12L)
+      ht <- if (nm == "12e_F_vs_stock_assessment") 2.9 * ceiling(n_sp / 3) + 2 else 0.45 * n_sp + 2.5
+      wd <- 12; readable <- FALSE
     }
     if (identical(nm, "13_ecosim_ts_assessment")) {
       ## height grows with the number of series so every y label fits at a

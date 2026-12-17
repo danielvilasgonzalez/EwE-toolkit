@@ -8551,18 +8551,36 @@ validation_plots[["01_catches_per_FG"]] <- tryCatch({
   no_catch <- has_catch[any_catch == FALSE]
   if (nrow(no_catch)) message("[Validation plot 1] ", nrow(no_catch), " FG(s) with no catch in any year left out of 01_catches_per_FG: ",
                               paste(paste0(no_catch$FG_num, " ", no_catch$FG_name), collapse = ", "))
-  d <- melt(catches_discards_fg[FG_num %in% has_catch[any_catch == TRUE, FG_num], .(Year, FG_num, FG_name, Landings_t, Catch_t)],
-            id.vars = c("Year", "FG_num", "FG_name"), variable.name = "Measure", value.name = "t")  # reshape landings/catch into long format for plotting
+  d <- catches_discards_fg[FG_num %in% has_catch[any_catch == TRUE, FG_num], .(Year, FG_num, FG_name, Landings_t, Catch_t)]
   if (!nrow(d)) stop("no FG with catch")
-  ggplot(d, aes(x = Year, y = t, color = Measure)) +
-    geom_line(linewidth = 0.4) +
-    facet_wrap(~ paste0(FG_num, " - ", FG_name), scales = "free_y", labeller = ggplot2::label_wrap_gen(width = 28)) +
-    scale_color_manual(values = c(Landings_t = "#4C6FE7", Catch_t = "#D9534F"),
-                       labels = c(Landings_t = "Landings", Catch_t = "Catch (incl. discards)")) +
-    labs(title = "Catches per functional group over time", subtitle = paste0("GFCM landings vs. landings+discards, full West Med series; ", uniqueN(d$FG_num),
-                                                                        " FGs with catch (", nrow(no_catch), " without any catch not shown)"),
-         x = NULL, y = "t/year", color = NULL) +
-    theme_minimal(base_size = 7) + theme(legend.position = "bottom")
+  ## landings as a line, discards as the band between landings and catch
+  ## (catch = landings + discards); one panel per FG in FG order, few
+  ## compact y labels (1k, 10k) so numbers and titles do not overlap
+  d[, `:=`(L = fifelse(is.finite(Landings_t), Landings_t, 0), C = fifelse(is.finite(Catch_t), Catch_t, 0))][, C := pmax(C, L)]
+  fl <- unique(d[order(FG_num), .(FG_num, FG = paste0(FG_num, " ", FG_name))])
+  d[, FG := factor(paste0(FG_num, " ", FG_name), levels = fl$FG)]
+  .short <- function(x) vapply(x, function(v) if (!is.finite(v)) NA_character_ else if (abs(v) >= 1e6) paste0(signif(v / 1e6, 3), "M")
+                                else if (abs(v) >= 1e3) paste0(signif(v / 1e3, 3), "k") else as.character(signif(v, 3)), "")
+  CATCH_PLOT_NCOL <- 6L
+  ggplot(d, aes(Year)) +
+    geom_ribbon(aes(ymin = L, ymax = C, fill = "Discards"), alpha = 0.55) +
+    geom_line(aes(y = C, colour = "Catch (landings + discards)"), linewidth = 0.5) +
+    geom_line(aes(y = L, colour = "Landings"), linewidth = 0.7) +
+    facet_wrap(~ FG, scales = "free_y", ncol = CATCH_PLOT_NCOL, labeller = labeller(FG = label_wrap_gen(width = 24))) +
+    scale_y_continuous(labels = .short, breaks = scales::breaks_extended(n = 3), limits = c(0, NA), expand = expansion(mult = c(0, 0.08))) +
+    scale_x_continuous(breaks = function(l) { b <- seq(ceiling(l[1] / 10) * 10, floor(l[2] / 10) * 10, by = 10); if (length(b) > 4) b[seq(1, length(b), by = 2)] else b },
+                       expand = expansion(mult = 0.02)) +
+    scale_colour_manual(values = c("Landings" = "#1f4e9c", "Catch (landings + discards)" = "#c0392b")) +
+    scale_fill_manual(values = c("Discards" = "#f1a9a0")) +
+    labs(title = "Catches per functional group over time",
+         subtitle = paste0("Landings (blue) and discards (shaded) add up to the catch (red); t per year, whole model area. ",
+                           uniqueN(d$FG_num), " FGs with catch (", nrow(no_catch), " without any catch not shown)"),
+         x = NULL, y = "t / year", colour = NULL, fill = NULL) +
+    theme_bw(base_size = 12) +
+    theme(legend.position = "bottom", strip.text = element_text(size = 9.5, lineheight = 0.9, margin = margin(2, 2, 2, 2)),
+          strip.background = element_rect(fill = "grey95"), axis.text = element_text(size = 9),
+          panel.grid.minor = element_blank(), panel.spacing = unit(0.5, "lines"),
+          plot.background = element_rect(fill = "white", colour = NA))
 }, error = function(e) { message("[Validation plot 1] skipped - ", conditionMessage(e)); NULL })
 
 ## 2. Catch by Country x fleet over time (the fleet_split_final result)
@@ -8836,7 +8854,12 @@ if (length(validation_plots) == 0) {
   for (p in validation_plots) print(.readable(p))  # each figure on its own PDF page, with the larger text
   dev.off()  # close the PDF device
   for (nm in names(validation_plots)) {
-    ggsave(file.path(fisheries_plot_dir, paste0(nm, ".png")), validation_plots[[nm]], width = 11, height = 8, dpi = PLOT_DPI)  # also save each figure as its own PNG
+    wd <- 11; ht <- 8
+    if (nm == "01_catches_per_FG") {   # one panel per FG: the height grows with the number of rows, so labels stay readable
+      n_fg <- tryCatch(length(unique(validation_plots[[nm]]$data$FG)), error = function(e) 60L)
+      wd <- 16; ht <- 1.85 * ceiling(n_fg / 6) + 2
+    }
+    ggsave(file.path(fisheries_plot_dir, paste0(nm, ".png")), validation_plots[[nm]], width = wd, height = ht, dpi = PLOT_DPI, bg = "white", limitsize = FALSE)  # also save each figure as its own PNG
   }
   message("\n[Validation plots] ", length(validation_plots), " figure(s) written to '", VALIDATION_PLOTS_PDF,
           "' (one PDF, all figures) and as individual PNGs under '", fisheries_plot_dir, "'. Any figure not",

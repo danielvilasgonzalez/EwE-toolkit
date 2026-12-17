@@ -238,6 +238,8 @@ local({
   "05_effort_by_country_fleet.png"                    = "plots/fisheries/05_effort_by_country_fleet.png",
   "fg_pb_qb_scatter.png"                              = "plots/validation/fg_pb_qb_scatter.png",
   "F_by_fg.png"                                       = "plots/validation/F_by_fg.png",
+  "12e_F_vs_stock_assessment.png"                     = "plots/validation/12e_F_vs_stock_assessment.png",
+  "12f_F_ratio_vs_stock_assessment.png"               = "plots/validation/12f_F_ratio_vs_stock_assessment.png",
   "12b_F_by_country.png"                              = "plots/validation/12b_F_by_country.png",
   "PQ_ratio_by_fg.png"                                = "plots/validation/PQ_ratio_by_fg.png",
   "15d_all_models_B.png"                             = "plots/validation/15d_all_models_B.png",
@@ -2263,6 +2265,36 @@ low there. Table: `validation/F_by_country_REVIEW.csv`.
 #| eval: true
 #| echo: false
 wm_figure("fig-f-by-country", r"---(F by country for the FGs with F >= 0.5: red cells show where the catch is high for the biomass the survey sees.)---", "12b_F_by_country.png", r"---(06_diagnostics.R)---")
+```
+
+**F compared with the stock assessments.** For each assessed species,
+the model's fishing mortality is compared with the F of the single-stock
+assessments (GFCM/STECF Stock Assessment Forms, read from the PDFs, and
+RAM Legacy). The model's F of species $s$ in year $y$ is
+$F_{s,y} = C_{s,y} / (\sum_f B_{f,y}\,p_{s,f}\,A_{model})$: its catch
+over its biomass, the FG biomass with $q$ times the species' share of the
+FG biomass. Two assessment values are shown: $\bar F$ (the assessment's
+F over its age range, weighted by stock biomass when a species has
+several stocks) and the assessment's own catch/biomass, a harvest rate
+like ours and so the closest comparison. Differences to expect even when
+both are right: $\bar F$ applies to the fully selected ages only and is
+higher than catch/biomass; many assessments give SSB only, which makes
+catch/SSB higher than catch/total biomass; the stocks rarely cover the
+whole model area. Tables: `validation/F_vs_stock_assessment.csv`
+(species × year) and `F_vs_stock_assessment_by_stock.csv`.
+
+```{r}
+#| label: show-fig-f-vs-stock-assessment
+#| eval: true
+#| echo: false
+wm_figure("fig-f-vs-stock-assessment", r"---(Fishing mortality of this model (catch / biomass, red) and of the single-stock assessments (Fbar, black; catch / biomass, blue; grey: Fbar of each stock), by species and year. Log scale.)---", "12e_F_vs_stock_assessment.png", r"---(06_diagnostics.R)---")
+```
+
+```{r}
+#| label: show-fig-f-ratio-vs-stock-assessment
+#| eval: true
+#| echo: false
+wm_figure("fig-f-ratio-vs-stock-assessment", r"---(Our F divided by the stock assessment value, one point per year; diamond: median. 1 = same; shaded: within a factor of 2.)---", "12f_F_ratio_vs_stock_assessment.png", r"---(06_diagnostics.R)---")
 ```
 
 ------------------------------------------------------------------------

@@ -53,7 +53,9 @@ ewer_docker <- function() {
 }
 .ewer_sys <- function(args, timeout = 60) {
   d <- ewer_docker(); if (!nzchar(d)) return(structure("docker not found", status = 127L))
-  suppressWarnings(system2(d, args, stdout = TRUE, stderr = TRUE, timeout = timeout))
+  ## quoted: folders with spaces (e.g. "WMed EwE Model", pCloud Drive) reach docker as one argument
+  suppressWarnings(system2(d, shQuote(args, type = if (.Platform$OS.type == "windows") "cmd" else "sh"),
+                           stdout = TRUE, stderr = TRUE, timeout = timeout))
 }
 .ewer_ok <- function(x) is.null(attr(x, "status")) || identical(attr(x, "status"), 0L)
 
@@ -386,8 +388,11 @@ ewer_start <- function(runs_dir, model_dir, runinfo, label = "", extra_dir = NUL
   cname <- paste0("ewer_", gsub("[^A-Za-z0-9]", "", id))
   nm <- function(p) normalizePath(p, winslash = "/")
   args <- c("run", "-d", "--init", "--name", cname, if (nzchar(EWER_PLATFORM)) c("--platform", EWER_PLATFORM),
-            "-v", paste0(nm(model_dir), ":/in"), "-v", paste0(nm(file.path(rd, "extra")), ":/in/_run"),
-            "-v", paste0(nm(file.path(rd, "out")), ":/out"), "-v", paste0(nm(file.path(rd, "config")), ":/etc/config:ro"),
+            ## --mount, not -v host:container: a Windows drive letter (C:/...) is not read as a separator
+            "--mount", paste0("type=bind,source=", nm(model_dir), ",target=/in"),
+            "--mount", paste0("type=bind,source=", nm(file.path(rd, "extra")), ",target=/in/_run"),
+            "--mount", paste0("type=bind,source=", nm(file.path(rd, "out")), ",target=/out"),
+            "--mount", paste0("type=bind,source=", nm(file.path(rd, "config")), ",target=/etc/config,readonly"),
             "-e", "RUN_INFO_PATH=/etc/config/runinfo.json", "-e", "INPUT_DIRECTORY=/in", "-e", "OUTPUT_DIRECTORY=/out", EWER_IMAGE)
   r <- .ewer_sys(args, 1800)
   meta <- c(list(id = id, label = label, model_dir = nm(model_dir), container = cname, started = format(Sys.time()),
