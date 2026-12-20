@@ -1,6 +1,6 @@
 # Common grids
 
-Made by `scripts/05g_common_grids.R` (functions in `scripts/lib_common_grids.R`). Do not edit the maps by hand: change
+Made by `WMed-EwEbuilder/05g_common_grids.R` (functions in `WMed-EwEbuilder/lib_common_grids.R`). Do not edit the maps by hand: change
 `grid_regions.csv` and run 05g again.
 
 **One lattice for every project.** Longitude/latitude (WGS84) cells whose corners sit on whole multiples of the cell size

@@ -1,6 +1,6 @@
 # References for the WMed EwE input infographic
 
-The master list is `scripts/references.bib`, numbered in the References section of `scripts/WMed-EwEbuilder.qmd`. This file groups the same references by block of the workflow figure.
+The master list is `WMed-EwEbuilder/references.bib`, numbered in the References section of `WMed-EwEbuilder/WMed-EwEbuilder.qmd`. This file groups the same references by block of the workflow figure.
 
 All references below have been checked against the papers.
 

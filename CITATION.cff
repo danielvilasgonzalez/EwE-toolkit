@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-message: "If you use WMed-EwEbuilder, please cite it as below, together with the data sources listed in data_catalogue.csv."
-title: "WMed-EwEbuilder: building Ecopath with Ecosim inputs for the Western Mediterranean"
+message: "If you use the WMed_EwE tool suite (WMed-EwEbuilder, DietMiner, EcospaceRunner), please cite it as below, together with the data sources listed in data_catalogue.csv."
+title: "WMed_EwE: an Ecopath with Ecosim tool suite for the Western Mediterranean (WMed-EwEbuilder, DietMiner, EcospaceRunner)"
 type: software
 authors:
   - family-names: Vilas

@@ -2,12 +2,12 @@
 ## config.R.example
 ## Created by: Daniel Vilas
 ##
-## Usually NOT needed: scripts/wmed_paths.R finds the folders by itself
+## Usually NOT needed: WMed-EwEbuilder/wmed_paths.R finds the folders by itself
 ## (the standard pCloud Drive place, ~/WMed_EwE_output for the outputs),
 ## and the interactive page (card 0) asks for any folder it cannot find.
 ##
 ## To set the folders by hand: copy this file to "config.local.R" in the
-## repo root (or scripts/) and edit the paths. config.local.R and config.R
+## repo root (or WMed-EwEbuilder/) and edit the paths. config.local.R and config.R
 ## are git-ignored, so your paths stay on your computer.
 ## Order in which the folders are looked for: config.local.R -> config.R
 ## -> environment variables WMED_PCLOUD_DIR / WMED_OUT_DIR -> defaults.
@@ -25,6 +25,6 @@ out_dir <- "/path/to/your/output/folder/"
 ## unzipped input snapshot from Zenodo.
 pcloud_dir <- "/path/to/your/pCloud Drive/EwE Western Med 2026/"
 
-## Your clone of this repo (the folder that holds scripts/). Optional:
+## Your clone of this repo (the folder that holds WMed-EwEbuilder/). Optional:
 ## found automatically from where the scripts are.
 git_dir <- "/path/to/your/clone/WMed_EwE/"
