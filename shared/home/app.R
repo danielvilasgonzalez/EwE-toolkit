@@ -47,7 +47,7 @@ TOOLS <- list(
 .run <- new.env()          # running tools: list(proc, port, log)
 
 ui <- bslib::page_fluid(theme = suite_theme("wmed_ewebuilder"),
-  tags$head(tags$title("WMed_EwE tool suite"), tags$style(HTML(paste0(suite_css("wmed_ewebuilder"), "
+  tags$head(tags$title("EwE-toolkit"), tags$style(HTML(paste0(suite_css("wmed_ewebuilder"), "
     .home-head{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin:1.2rem 0 .4rem}
     .home-head h1{font-size:1.8rem;margin:0;color:#0b4f6c}
     .tool{border:1px solid #d5e0e8;border-radius:12px;padding:1rem;height:100%;display:flex;flex-direction:column;gap:.5rem;background:#fff}
@@ -59,7 +59,7 @@ ui <- bslib::page_fluid(theme = suite_theme("wmed_ewebuilder"),
     tags$script(HTML("Shiny.addCustomMessageHandler('home_open', function(u){ window.open(u, '_blank'); });"))),
   tags$div(class = "home-head",
     if (suite_resources(.repo)) tags$img(src = "suite-img/imares_logo.png", height = "46", alt = "iMARES"),
-    tags$h1("WMed_EwE tool suite"),
+    tags$h1("EwE-toolkit"),
     tags$span(class = "text-muted", "Ecopath with Ecosim tools for the Western Mediterranean")),
   tags$p(class = "text-muted", "Click Open: the tool starts in the background and opens in a new tab (allow pop-ups for this page, or use the link that appears). Keep this tab and R open while you work; the tools stop when you close R or click Stop."),
   bslib::layout_columns(col_widths = c(6, 6, 6, 6),

@@ -2,7 +2,7 @@
 
 <img src="../WMed-EwEbuilder/images/dietminer_logo.png" alt="DietMiner" height="80">
 
-Part of the [WMed_EwE tool suite](../README.md). Start it from R with the repository folder as the working directory: `shiny::runApp("DietMiner")`, or with the DietMiner button of the WMed-EwEbuilder page.
+Part of the [EwE-toolkit](../README.md). Start it from R with the repository folder as the working directory: `shiny::runApp("DietMiner")`, or with the DietMiner button of the WMed-EwEbuilder page.
 
 Diet data (stomach contents, stable isotopes, metabarcoding) from PDFs into
 the group's trophic database. Functions: `DietMiner/lib_dietminer.R`.

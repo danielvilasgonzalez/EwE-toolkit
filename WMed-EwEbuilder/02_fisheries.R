@@ -260,7 +260,7 @@ message("[Log] This run's console output is also being written to: ", .run_log_p
 pcloud_dir <- resolve_config_dir("pcloud_dir", NA_character_,
                                  "Select pCloud EwE West Med Directory", "Please select the pCloud Drive/EwE Western Med 2026 folder.")  # resolve the pCloud data directory
 git_dir <- resolve_config_dir("git_dir", NA_character_,
-                              "Select Github WMed_EwE Directory", "Please select the directory where you cloned the WMed_EwE repository.")  # resolve the local git repo directory
+                              "Select the EwE-toolkit repository folder", "Please select the directory where you cloned the EwE-toolkit repository.")  # resolve the local git repo directory
 
 ECOPATH_WORKBOOK_PATH <- file.path(out_dir, "ecopath_ecosim_inputs.xlsx")  # path to the EwE Ecopath/Ecosim workbook to write into - stays at the shared top-level out_dir since every block reads/writes it
 

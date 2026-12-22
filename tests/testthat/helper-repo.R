@@ -1,4 +1,4 @@
-## Helpers for the tests of the WMed_EwE tool suite.
+## Helpers for the tests of the EwE-toolkit.
 ## Created by: Daniel Vilas
 ## Run all tests from the repository folder:  testthat::test_dir("tests/testthat")
 suppressPackageStartupMessages(library(data.table))

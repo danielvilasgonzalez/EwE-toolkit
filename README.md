@@ -1,4 +1,4 @@
-# WMed_EwE: tools for ecosystem modelling of the Western Mediterranean Sea
+# EwE-toolkit: tools for Ecopath with Ecosim ecosystem modelling
 
 *A suite of tools to build, feed, run and check Ecopath with Ecosim (EwE) models of the Western Mediterranean Sea.*
 
@@ -53,7 +53,7 @@ ewe_infography.png      workflow figure of WMed-EwEbuilder (references: ewe_info
 **Once per computer**
 
 1. Install R (>= 4.3) and RStudio (Quarto comes with it). For EcospaceRunner also Docker Desktop.
-2. Clone this repository (GitHub Desktop: *File > Clone repository*) and double-click `WMed_EwE.Rproj`.
+2. Clone this repository (GitHub Desktop: *File > Clone repository*) and double-click `EwE-toolkit.Rproj`.
 3. Install the packages, then restart R (*Session > Restart R*):
    ```r
    source("WMed-EwEbuilder/install_packages.R")
@@ -62,7 +62,7 @@ ewe_infography.png      workflow figure of WMed-EwEbuilder (references: ewe_info
 
 **Every time**
 
-1. Double-click `WMed_EwE.Rproj`.
+1. Double-click `EwE-toolkit.Rproj`.
 2. In the R console:
    ```r
    source("start.R")
@@ -71,6 +71,10 @@ ewe_infography.png      workflow figure of WMed-EwEbuilder (references: ewe_info
 4. Keep R open while you work. The tools stop when you close R, or with **Stop** on their card.
 
 Each tool can also be started on its own: the WMed-EwEbuilder page with **Run Document** on `WMed-EwEbuilder/WMed-EwEbuilder.qmd` in RStudio, the apps with `shiny::runApp("DietMiner")` or `shiny::runApp("EcospaceRunner")`. The data, outputs and first-run steps of the builder are in the [WMed-EwEbuilder README](WMed-EwEbuilder/README.md).
+
+## License
+
+European Union Public Licence v. 1.2 (EUPL-1.2), the licence of the EwE runner the toolkit uses (Eii.Ecopath.Runner). See [`LICENSE`](LICENSE).
 
 ## How to cite
 

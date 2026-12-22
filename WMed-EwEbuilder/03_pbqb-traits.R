@@ -288,9 +288,9 @@ if (exists("out_dir", envir = .GlobalEnv, inherits = FALSE) &&
     )
   }
   rstudioapi::showQuestion(
-    title = "Select Github WMed_EwE Directory",
+    title = "Select the EwE-toolkit repository folder",
     message = paste(
-      "Please select the directory where you cloned the WMed_EwE repository."
+      "Please select the directory where you cloned the EwE-toolkit repository."
     )
   )
   git_dir <- rstudioapi::selectDirectory()

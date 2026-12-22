@@ -1,6 +1,6 @@
 # ValidEwE (planned)
 
-Part of the [WMed_EwE tool suite](../README.md).
+Part of the [EwE-toolkit](../README.md).
 
 Validation of the results of Ecopath, Ecosim and Ecospace runs (for example the runs of EcospaceRunner) against the data that WMed-EwEbuilder prepares: biomass and catch time series, spatial distributions, stock assessments.
 

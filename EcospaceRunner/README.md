@@ -2,7 +2,7 @@
 
 <img src="../WMed-EwEbuilder/images/ecospacerunner_logo.png" alt="EcospaceRunner" height="80">
 
-Part of the [WMed_EwE tool suite](../README.md). Start it from R with the repository folder as the working directory: `shiny::runApp("EcospaceRunner")`, or with the EcospaceRunner button of the WMed-EwEbuilder page.
+Part of the [EwE-toolkit](../README.md). Start it from R with the repository folder as the working directory: `shiny::runApp("EcospaceRunner")`, or with the EcospaceRunner button of the WMed-EwEbuilder page.
 
 `EcospaceRunner/app.R` runs Ecospace models (space and time) under
 different parameter configurations and shows and compares the simulations;

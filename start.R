@@ -1,8 +1,8 @@
-## WMed_EwE tool suite - start here. This file: start.R
+## EwE-toolkit - start here. This file: start.R
 ## =================================================================
 ## Created by: Daniel Vilas
 ##
-## In RStudio, with WMed_EwE.Rproj open (or R in this folder):
+## In RStudio, with EwE-toolkit.Rproj open (or R in this folder):
 ##
 ##   source("start.R")
 ##
@@ -20,7 +20,7 @@ local({
     if (!is.null(f)) root <- dirname(normalizePath(f))
   }
   if (!file.exists(file.path(root, "shared", "home", "app.R")))
-    stop("Run this from the WMed_EwE folder (open WMed_EwE.Rproj in RStudio), then source(\"start.R\").", call. = FALSE)
+    stop("Run this from the EwE-toolkit folder (open EwE-toolkit.Rproj in RStudio), then source(\"start.R\").", call. = FALSE)
   need <- c("shiny", "bslib", "callr", "processx", "httpuv")
   miss <- need[!vapply(need, requireNamespace, logical(1), quietly = TRUE)]
   if (length(miss)) stop("Missing packages: ", paste(miss, collapse = ", "),

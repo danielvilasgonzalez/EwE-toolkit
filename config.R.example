@@ -27,4 +27,4 @@ pcloud_dir <- "/path/to/your/pCloud Drive/EwE Western Med 2026/"
 
 ## Your clone of this repo (the folder that holds WMed-EwEbuilder/). Optional:
 ## found automatically from where the scripts are.
-git_dir <- "/path/to/your/clone/WMed_EwE/"
+git_dir <- "/path/to/your/clone/EwE-toolkit/"

@@ -2,7 +2,7 @@
 
 <img src="images/wmed_ewebuilder_logo_map4.png" alt="WMed-EwEbuilder" width="560">
 
-Part of the [WMed_EwE tool suite](../README.md), with [DietMiner](../DietMiner/README.md) and [EcospaceRunner](../EcospaceRunner/README.md).
+Part of the [EwE-toolkit](../README.md), with [DietMiner](../DietMiner/README.md) and [EcospaceRunner](../EcospaceRunner/README.md).
 
 *Building Ecopath with Ecosim inputs for the Western Mediterranean: biomass, fisheries, P/B, Q/B, traits, diets and environmental drivers.*
 
@@ -35,9 +35,9 @@ Created by: Daniel Vilas (iMARES, ICM-CSIC)
 2. Get access to the shared pCloud folder **"EwE Western Med 2026"** and install **pCloud Drive**. Wait until the folder shows up as a drive.
 3. Get the code and open the project:
    ```bash
-   git clone https://github.com/danielvilasgonzalez/WMed-EwEbuilder.git
+   git clone https://github.com/danielvilasgonzalez/EwE-toolkit.git
    ```
-   then double-click `WMed_EwE.Rproj` to open it in RStudio.
+   then double-click `EwE-toolkit.Rproj` to open it in RStudio.
 4. Install the packages, then restart R (Session → Restart R):
    ```r
    source("WMed-EwEbuilder/install_packages.R")

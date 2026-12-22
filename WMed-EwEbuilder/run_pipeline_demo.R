@@ -46,7 +46,7 @@ RUN_MODE <- "westmed_default"   # Western Mediterranean (GSAs 1-12, or a custom 
 ## ---- 1. Paths ------------------------------------------------------
 ## out_dir    = writable output folder (local to each laptop)
 ## pcloud_dir = the pCloud Drive folder "EwE Western Med 2026"
-## git_dir    = the WMed_EwE repo (folder with WMed-EwEbuilder/)
+## git_dir    = the EwE-toolkit repository (folder with WMed-EwEbuilder/)
 ## Found by wmed_paths.R on any laptop with the repo and pCloud Drive:
 ## config.local.R (this computer, git-ignored), then config.R, then the
 ## standard pCloud Drive location; out_dir defaults to ~/WMed_EwE_output.

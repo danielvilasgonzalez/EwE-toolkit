@@ -1,4 +1,4 @@
-# Contributing to WMed_EwE
+# Contributing to EwE-toolkit
 
 Thanks for helping. These rules keep the tools working for every user, on macOS, Windows and Linux, and keep the results traceable.
 

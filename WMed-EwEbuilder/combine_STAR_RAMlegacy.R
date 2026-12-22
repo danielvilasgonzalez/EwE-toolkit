@@ -128,8 +128,8 @@ if (!exists("git_dir", envir = .GlobalEnv, inherits = FALSE)) {
     stop("This script requires RStudio to pick git_dir interactively, or set git_dir before sourcing.")
   }
   rstudioapi::showQuestion(
-    title = "Select Github WMed_EwE Directory",
-    message = "Please select the directory where you cloned the WMed_EwE repository."
+    title = "Select the EwE-toolkit repository folder",
+    message = "Please select the directory where you cloned the EwE-toolkit repository."
   )
   git_dir <- rstudioapi::selectDirectory()
   if (is.null(git_dir) || git_dir == "" || !dir.exists(git_dir)) stop("No valid Github directory selected.")

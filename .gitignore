@@ -84,9 +84,11 @@ WMed-EwEbuilder/WMed-EwEbuilder_files/
 config.R
 
 # data lives in the shared pCloud folder, not in the repo (old GFCM copy, 2025.1.0;
-# 02_fisheries.R reads data/fisheries/GFCM/<version> from pCloud)
-data/
+# 02_fisheries.R reads data/fisheries/GFCM/<version> from pCloud) - except the
+# management measures tables, which are versioned with the code
+data/*
+!data/management_measures/
 
 # Run logs of other projects written into this folder (e.g. a script run with
-# this repo as working directory) - never part of WMed_EwE
+# this repo as working directory) - never part of EwE-toolkit
 *run_log_*.txt

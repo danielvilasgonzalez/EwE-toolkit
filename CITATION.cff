@@ -1,12 +1,13 @@
 cff-version: 1.2.0
-message: "If you use the WMed_EwE tool suite (WMed-EwEbuilder, DietMiner, EcospaceRunner), please cite it as below, together with the data sources listed in data_catalogue.csv."
-title: "WMed_EwE: an Ecopath with Ecosim tool suite for the Western Mediterranean (WMed-EwEbuilder, DietMiner, EcospaceRunner)"
+message: "If you use the EwE-toolkit (WMed-EwEbuilder, DietMiner, EcospaceRunner), please cite it as below, together with the data sources listed in data_catalogue.csv."
+title: "EwE-toolkit: tools for Ecopath with Ecosim ecosystem modelling (WMed-EwEbuilder, DietMiner, EcospaceRunner, ValidEwE)"
 type: software
+license: EUPL-1.2
 authors:
   - family-names: Vilas
     given-names: Daniel
     affiliation: "iMARES, Institut de Ciències del Mar (ICM-CSIC)"
-repository-code: "https://github.com/danielvilasgonzalez/WMed-EwEbuilder"
+repository-code: "https://github.com/danielvilasgonzalez/EwE-toolkit"
 keywords:
   - Ecopath with Ecosim
   - ecosystem model
