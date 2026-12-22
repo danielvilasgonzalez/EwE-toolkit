@@ -52,7 +52,8 @@ wmed_check_packages <- function(quiet = FALSE) {
     ## apps of the suite (DietMiner, EcospaceRunner)
     "httr2", "qpdf", "writexl", "base64enc", "DT", "bslib", "callr", "httpuv",
     ## the interactive page and helpers
-    "shiny", "knitr", "rmarkdown", "htmltools", "rstudioapi", "getPass", "remotes")
+    "shiny", "knitr", "rmarkdown", "htmltools", "rstudioapi", "getPass", "remotes",
+    "testthat", "processx")   # tests (tests/testthat) and the suite home (start.R)
   miss <- setdiff(cran, have)
   if (length(miss)) {
     say("installing ", length(miss), " CRAN package(s): ", paste(miss, collapse = ", "))

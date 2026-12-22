@@ -27,7 +27,7 @@ TOOLS <- list(
   runner = list(name = "EcospaceRunner", logo = "ecospacerunner_logo.png", col = "ecospacerunner", dir = "EcospaceRunner", kind = "shiny",
                 what = "Ecospace simulations in space and time under different parameter configurations: single runs, batches, maps and comparisons (needs Docker).",
                 first = ""),
-  valid = list(name = "ValidEwE", logo = NA, col = "ecospacerunner", dir = "ValidEwE", kind = "shiny",
+  valid = list(name = "ValidEwE", logo = "validewe_logo.png", col = "validewe", dir = "ValidEwE", kind = "shiny",
                what = "Validation of Ecopath, Ecosim and Ecospace results against the data. Planned.", first = ""))
 
 ## the Quarto program: on the PATH, set in QUARTO_PATH, or the copy inside RStudio

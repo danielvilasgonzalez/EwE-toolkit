@@ -1,25 +1,26 @@
-# WMed_EwE
+# WMed_EwE: tools for ecosystem modelling of the Western Mediterranean Sea
 
-<p>
-<img src="WMed-EwEbuilder/images/wmed_ewebuilder_logo_map4.png" alt="WMed-EwEbuilder" height="64">
-<img src="WMed-EwEbuilder/images/dietminer_logo.png" alt="DietMiner" height="64">
-<img src="WMed-EwEbuilder/images/ecospacerunner_logo.png" alt="EcospaceRunner" height="64">
-</p>
-
-*An Ecopath with Ecosim (EwE) tool suite for the Western Mediterranean: build the inputs, mine diets from the literature, and run Ecospace simulations.*
+*A suite of tools to build, feed, run and check Ecopath with Ecosim (EwE) models of the Western Mediterranean Sea.*
 
 Created by: Daniel Vilas (iMARES, ICM-CSIC)
 
-## The tools
+All the tools open from one place: `source("start.R")` (see [How to use it](#how-to-use-it)). Each has its own folder and README.
 
-Each tool has its own folder and README. Start them all from one place: `source("start.R")` (see [How to use it](#how-to-use-it)).
+## The main tool: WMed-EwEbuilder
 
-| Tool | What it does | Start |
+<img src="WMed-EwEbuilder/images/wmed_ewebuilder_logo_map4.png" alt="WMed-EwEbuilder" width="480">
+
+WMed-EwEbuilder turns survey, fisheries, literature and ocean-model data into the inputs of an EwE model of the Western Mediterranean (GSAs 1-12) or of any region inside it: biomass, fisheries (landings, discards, effort, fleets), P/B, Q/B, traits, diets, environmental drivers and Ecospace maps. It writes one workbook ready to import into EwE, a CSV and a plot for every step, a validation report and a record of each run, from an interactive page that also documents every method and source.
+
+[Read more: WMed-EwEbuilder README](WMed-EwEbuilder/README.md)
+
+## The other tools
+
+| | Tool | What it does |
 |---|---|---|
-| [**WMed-EwEbuilder**](WMed-EwEbuilder/README.md) | Builds the EwE inputs for the Western Mediterranean (GSAs 1-12) or any region inside it: biomass, fisheries, P/B, Q/B, traits, diets, environmental drivers and Ecospace maps | Render `WMed-EwEbuilder/WMed-EwEbuilder.qmd` |
-| [**DietMiner**](DietMiner/README.md) | Diets of marine organisms from the scientific and grey literature: finds papers, reads their diet data with AI, validates it and writes it in the format of the diet database | `shiny::runApp("DietMiner")` |
-| [**EcospaceRunner**](EcospaceRunner/README.md) | Ecospace simulations in space and time under different parameter configurations: single runs, batches, maps and comparisons | `shiny::runApp("EcospaceRunner")` |
-| [**ValidEwE**](ValidEwE/README.md) *(planned)* | Validation of Ecopath, Ecosim and Ecospace results | - |
+| <img src="WMed-EwEbuilder/images/dietminer_icon.png" alt="" height="40"> | [**DietMiner**](DietMiner/README.md) | Diets of marine organisms from the scientific and grey literature: checks what the diet database holds, finds new papers, reads their diet data with AI, validates it and adds it to the database |
+| <img src="WMed-EwEbuilder/images/ecospacerunner_icon.png" alt="" height="40"> | [**EcospaceRunner**](EcospaceRunner/README.md) | Ecospace simulations in space and time under different parameter configurations: single runs, batches, maps and comparisons |
+| <img src="WMed-EwEbuilder/images/validewe_icon.png" alt="" height="40"> | [**ValidEwE**](ValidEwE/README.md) *(planned)* | Validation of Ecopath, Ecosim and Ecospace results against the data |
 
 ## How they connect
 
@@ -37,6 +38,8 @@ EcospaceRunner/         Ecospace simulation app (app.R)
 ValidEwE/               validation app (planned)
 shared/                 suite_style.R (the look shared by the apps) and home/ (the suite home that start.R opens)
 start.R                 starts the suite home: source("start.R")
+tests/testthat/         automated tests of the apps and shared functions: testthat::test_dir("tests/testthat")
+CONTRIBUTING.md         how to change the code: conventions, tests, commits
 grids/                  common grids (made by WMed-EwEbuilder/05g_common_grids.R)
 gsa_export/             GFCM GSA shapefile and GeoJSON
 data/                   small reference data kept with the code

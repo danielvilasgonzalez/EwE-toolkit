@@ -21,8 +21,9 @@ SUITE_IMARES <- "https://icm.csic.es/en/research-group/imares-integrated-marine-
 SUITE_PALETTE <- list(
   wmed_ewebuilder = c(dark = "#0b4f6c", mid = "#1b7f9e", light = "#5aa0d8", pale = "#cfe6f7"),
   dietminer       = c(dark = "#0b5d55", mid = "#178a7b", light = "#3fb3a0", pale = "#d4efe8"),
-  ecospacerunner  = c(dark = "#283a8c", mid = "#3f56b5", light = "#6f86d6", pale = "#dde3f7"))
-SUITE_APPS <- c(wmed_ewebuilder = "WMed-EwEbuilder", dietminer = "DietMiner", ecospacerunner = "EcospaceRunner")
+  ecospacerunner  = c(dark = "#283a8c", mid = "#3f56b5", light = "#6f86d6", pale = "#dde3f7"),
+  validewe        = c(dark = "#7a3e0c", mid = "#b45f13", light = "#e39a45", pale = "#fbe7cf"))
+SUITE_APPS <- c(wmed_ewebuilder = "WMed-EwEbuilder", dietminer = "DietMiner", ecospacerunner = "EcospaceRunner", validewe = "ValidEwE")
 
 ## logos and icons served at suite-img/ (WMed-EwEbuilder/images of the repository)
 suite_resources <- function(repo) {
@@ -100,7 +101,8 @@ suite_page_parts <- function(app, repo, tagline = NULL) {
     shiny::tags$div(class = "wm-banner",
       if (ok) shiny::tags$img(class = "wm-logo", src = paste0("suite-img/", app, "_logo.png"), alt = SUITE_APPS[[app]]) else shiny::tags$h2(SUITE_APPS[[app]]),
       shiny::tags$div(class = "wm-right",
-        shiny::tags$div(class = "wm-suite", "Part of the EwE tool suite with ", shiny::tags$b(SUITE_APPS[[others[1]]]), " and ", shiny::tags$b(SUITE_APPS[[others[2]]]),
+        shiny::tags$div(class = "wm-suite", "Part of the EwE tool suite with ",
+                        lapply(seq_along(others), function(k) shiny::tagList(if (k > 1) if (k == length(others)) " and " else ", ", shiny::tags$b(SUITE_APPS[[others[k]]]))),
                         if (!is.null(tagline)) shiny::tagList(shiny::tags$br(), tagline)),
         shiny::tags$a(class = "wm-gh", href = SUITE_GITHUB, target = "_blank", rel = "noopener", title = "Code, README and issues on GitHub", gh, "Code and README"),
         if (ok) shiny::tags$a(href = SUITE_IMARES, target = "_blank", rel = "noopener",
