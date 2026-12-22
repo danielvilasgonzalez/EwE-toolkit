@@ -387,6 +387,13 @@ diet_resolve_prey <- function(keys, fg_ref, xwalk, fg_B, fg_universe,
     }
     if (is.null(out)) {
       cats <- c(ItemName = raw, FoodIII = keys$FoodIII[i], FoodII = keys$FoodII[i], FoodI = keys$FoodI[i])
+      ## a vague item name ("unspecified crustaceans", "unidentified small crustaceans")
+      ## that FishBase classes as planktonic (FoodII/FoodIII "plank. ..."): the
+      ## categories decide first, so planktonic crustaceans go to zooplankton,
+      ## not to the benthic decapod group (benthic ones keep the item-name rules)
+      plank_cat <- any(grepl("(?i)plank", c(keys$FoodIII[i], keys$FoodII[i]), perl = TRUE))
+      if (plank_cat && grepl("(?i)unspec|unident|unid\\.|\\bn\\.?a\\.|remains|fragment|crustac|^decapods?$|^shrimps?$", raw, perl = TRUE))
+        cats <- cats[c("FoodIII", "FoodII", "ItemName", "FoodI")]
       for (lvl in names(cats)) {
         txt <- cats[[lvl]]
         if (is.na(txt) || !nzchar(txt)) next

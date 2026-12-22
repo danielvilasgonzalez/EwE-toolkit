@@ -439,6 +439,7 @@ tagList(
       downloadButton("dl_review", "REVIEW tables (.zip)", class = "btn-sm btn-outline-secondary"),
       downloadButton("dl_all", "All tables (.zip)", class = "btn-sm btn-outline-secondary"),
       downloadButton("dl_logs", "Logs of the last run (.zip)", class = "btn-sm btn-outline-secondary"),
+      downloadButton("dl_mgmt", "Management measures (.zip)", class = "btn-sm btn-outline-secondary"),
       uiOutput("dl_info", inline = TRUE)),
     tags$div(class = "wm-ewe border rounded p-2 mb-3",
       tags$strong("EwE import files"), tags$span(class = "wm-help ms-2", "the Ecopath inputs in the layout and names of EwE's own export, ready to import in EwE"),

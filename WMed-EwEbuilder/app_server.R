@@ -1801,6 +1801,15 @@ makeActiveBinding(".diet_path", function() if (!is.na(.out_dir)) file.path(.out_
   if (requireNamespace("zip", quietly = TRUE)) zip::zip(file, f) else utils::zip(file, f, flags = "-q")
 }
 .stamp <- function() format(Sys.time(), "%Y%m%d")
+## Fisheries management measures (data/management_measures/: tables, polygons and, once made,
+## the closure maps on the common grids, e.g. for Ecospace MPAs): all files of the folder in one zip
+output$dl_mgmt <- downloadHandler(function() paste0("management_measures_", .stamp(), ".zip"), function(file) {
+  d <- file.path(.git_dir, "data", "management_measures")
+  if (!dir.exists(d)) stop("Folder not found: ", d)
+  old <- setwd(d); on.exit(setwd(old))
+  f <- list.files(".", recursive = TRUE)
+  if (requireNamespace("zip", quietly = TRUE)) zip::zip(file, f) else utils::zip(file, f, flags = "-q")
+})
 output$dl_workbook <- downloadHandler(function() paste0("ecopath_ecosim_inputs_", .stamp(), ".xlsx"), .send_file(function() .wb_path))
 ## --- Fleet explorer (Results): landings, discards and effort by fleet --------
 .fleet_dat <- reactive({
