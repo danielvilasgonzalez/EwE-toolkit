@@ -789,10 +789,15 @@ tagList(
     if (!data) { document.getElementById('wm-mgmt-map').innerHTML = '<div style="padding:1rem">No spatial_footprints.geojson yet: run source("WMed-EwEbuilder/make_management_footprints.R") from the repository folder.</div>'; return false; }
     map = L.map('wm-mgmt-map', { zoomSnap: 0.25 }).setView([40, 4], 5);
     map.createPane('mgBorders'); map.getPane('mgBorders').style.zIndex = 390; map.getPane('mgBorders').style.pointerEvents = 'none';
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri - GEBCO, NOAA, Garmin', maxZoom: 10 }).addTo(map);
+    var ocean = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri - GEBCO, NOAA, Garmin', maxNativeZoom: 10, maxZoom: 15 }).addTo(map);
+    var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap contributors', maxZoom: 15 });
+    L.control.layers({ 'Ocean (Esri)': ocean, 'Detailed coast (OpenStreetMap)': osm }, null, { position: 'topright', collapsed: true }).addTo(map);
+    map.setMaxZoom(15);
     map.createPane('mgLand'); map.getPane('mgLand').style.zIndex = 380;
-    try { var land = JSON.parse(document.getElementById('wm-land-geojson').textContent);
-      if (land) L.geoJSON(land, { pane: 'mgLand', interactive: false, style: { color: '#7a7466', weight: 0.6, fillColor: '#e9e4d8', fillOpacity: 1 } }).addTo(map); } catch (e) {}
+    try { var land = JSON.parse(document.getElementById('wm-land-geojson').textContent);   // coarse coast: only when zoomed out (small islands such as the Medes are not in it)
+      if (land) { var landL = L.geoJSON(land, { pane: 'mgLand', interactive: false, style: { color: '#7a7466', weight: 0.6, fillColor: '#e9e4d8', fillOpacity: 1 } }).addTo(map);
+        var landZ = function () { if (map.getZoom() >= 8) { if (map.hasLayer(landL)) map.removeLayer(landL); } else if (!map.hasLayer(landL)) landL.addTo(map); };
+        map.on('zoomend', landZ); } } catch (e) {}
     try { var gsa = JSON.parse(document.getElementById('wm-gsa-geojson').textContent);
       if (gsa) gsaL = L.geoJSON(gsa, { interactive: false, style: { color: '#0b4f6c', weight: 1, dashArray: '5 4', fill: false } }).addTo(map); } catch (e) {}
     try { var cg = JSON.parse(document.getElementById('wm-countries-geojson').textContent);   // country borders and names

@@ -250,6 +250,12 @@ server <- function(input, output, session) {
   sv <- reactiveValues(obs = NULL, pred = NULL, fit = NULL, aic = NULL, err = NULL, hold = NULL)
   observeEvent(input$sim_go, {
     sv$err <- NULL
+    if (!nzchar(trimws(input$sim_obs %||% "")) || !file.exists(trimws(input$sim_obs))) {
+      sv$err <- paste("No observed time series to compare with. Give a time-series file (EwE's time-series CSV, or the builder workbook with its Ecosim_ts sheet) in 'Observed time series'.",
+                      "A run opened from EwERunner brings its own (timeseries_used.csv) only when it was run with a time-series dataset.")
+      return()
+    }
+    if (!dir.exists(trimws(input$sim_dir %||% ""))) { sv$err <- "The Ecosim output folder does not exist: choose the run's output folder (out)."; return() }
     r <- tryCatch({
       o <- ecosim_read_obs(trimws(input$sim_obs)); p <- ecosim_read_pred(trimws(input$sim_dir))
       h <- if (is.finite(input$sim_hold)) as.integer(input$sim_hold) else NULL

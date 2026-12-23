@@ -554,7 +554,7 @@ server <- function(input, output, session) {
     if (!nzchar(input$m_url) && !is.null(s$study$doi_url)) updateTextInput(session, "m_url", value = s$study$doi_url)
     .store()
     e <- res$log[ok == FALSE]
-    showNotification(sprintf("%d record(s) read%s.", nrow(res$records), if (nrow(e)) paste0("; ", nrow(e), " request(s) failed: ", e$error[1]) else ""),
+    showNotification(sprintf("%d record(s) read%s.", nrow(res$records), if (nrow(e)) paste0("; ", nrow(e), " request(s) failed: ", sub("[.]+$", "", e$error[1])) else ""),
                      type = if (nrow(e)) "warning" else "message", duration = 10)
     nrow(res$records)
   }

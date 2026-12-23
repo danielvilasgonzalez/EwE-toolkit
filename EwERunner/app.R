@@ -58,7 +58,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
                             .dm-next{font-size:15px}")), uiOutput("guide")),
   bslib::nav_panel(suite_tab("1", "Model"), value = "1 Model",
     bslib::layout_columns(col_widths = c(5, 7),
-      .card("Runner", step = "1", icon = "\U0001f433",
+      .card("Docker and the EwE runner", step = "1", icon = "\U0001f433",
         .help("The EwE automation runner (Eii.Ecopath.Runner) runs in Docker. Start Docker Desktop first. ",
               "On an Apple-silicon Mac turn on Rosetta in Docker Desktop (Settings > General)."),
         uiOutput("docker_status"),
@@ -186,9 +186,10 @@ server <- function(input, output, session) {
     if (is.null(m)) return()
     rv$model <- m
     updateSelectInput(session, "ecosim", choices = m$ecosim)
-    updateSelectInput(session, "timeseries", choices = c("None" = "", m$timeseries))
-    updateSelectInput(session, "ecospace", choices = c("None (Ecosim only)" = "", m$ecospace), selected = m$ecospace[1] %||% "")
-    updateSelectInput(session, "drivers_file", choices = c("None" = "", m$driver_files), selected = m$driver_files[1] %||% "")
+    ## "(none)" and not "": the dropdowns drop an option whose value is empty
+    updateSelectInput(session, "timeseries", choices = c("None" = "(none)", m$timeseries), selected = m$timeseries[1] %||% "(none)")
+    updateSelectInput(session, "ecospace", choices = c("None (Ecosim only)" = "(none)", m$ecospace), selected = m$ecospace[1] %||% "(none)")
+    updateSelectInput(session, "drivers_file", choices = c("None" = "(none)", m$driver_files), selected = m$driver_files[1] %||% "(none)")
     showNotification(paste("Model loaded:", m$file, "- now set up the scenario."), type = "message")
     .go_tab("2 Scenario")
   }
@@ -197,19 +198,19 @@ server <- function(input, output, session) {
   .go_tab <- function(tab) bslib::nav_select("nav", tab, session = session)
   guide <- reactive({ rv$runs_tick; s <- rv$status; m <- rv$model
     r <- ewer_runs(RUNS_DIR); ndone <- if (nrow(r)) sum(r$status == "done") else 0L; busy <- length(rv$active) + length(rv$queue)
-    done <- c(runner = isTRUE(s$ok), model = !is.null(m), scenario = !is.null(m) && (busy > 0 || ndone > 0), run = ndone > 0, results = ndone > 0, compare = ndone > 1)
+    done <- c(model = isTRUE(s$ok) && !is.null(m), scenario = !is.null(m) && (busy > 0 || ndone > 0), run = ndone > 0, results = ndone > 0, compare = ndone > 1)
     on_scen <- identical(input$nav, "2 Scenario")
-    n <- if (!done[["runner"]]) list(i = 1, tab = "1 Model", txt = paste0(if (!is.null(s$message)) paste0(s$message, " ") else "",
+    n <- if (!isTRUE(s$ok)) list(i = 1, tab = "1 Model", txt = paste0(if (!is.null(s$message)) paste0(s$message, " ") else "",
                                      "Open Docker Desktop, wait until it says it is running, then click 'Check Docker' (the first time, also 'Download the runner image')."))
-      else if (!done[["model"]]) list(i = 2, tab = "1 Model", txt = "Load your model: paste the folder that has the .eiixml file in 'Model folder' and click 'Load model'. To try it first, click 'Use the example model (Anchovy Bay)'.")
-      else if (busy > 0) list(i = 4, tab = "3 Run", txt = sprintf("Running (%d running, %d waiting). It goes on in the background; the log shows progress. You can keep using the app.", length(rv$active), length(rv$queue)))
-      else if (!done[["run"]] && !on_scen) list(i = 3, tab = "2 Scenario", txt = "Set up the scenario: give the run a name, check the years, and change fleet effort or closures if you want (leave the defaults for a first run).")
-      else if (!done[["run"]]) list(i = 4, tab = "3 Run", txt = "Scenario ready? Go to Run and click the big Run button.")
-      else if (!done[["compare"]]) list(i = 5, tab = "4 Results", txt = "Your run is done: see its time series and maps in Results. To compare, change the scenario (e.g. a closure) and run it again.")
-      else list(i = 6, tab = "5 Compare", txt = "Compare two runs side by side in Compare, or test many combinations at once with the Batch box in 2 Scenario.")
+      else if (is.null(m)) list(i = 1, tab = "1 Model", txt = "Load your model: paste the folder that has the .eiixml file in 'Model folder' and click 'Load model'. To try it first, click 'Use the example model (Anchovy Bay)'.")
+      else if (busy > 0) list(i = 3, tab = "3 Run", txt = sprintf("Running (%d running, %d waiting). It goes on in the background; the log shows progress. You can keep using the app.", length(rv$active), length(rv$queue)))
+      else if (!done[["run"]] && !on_scen) list(i = 2, tab = "2 Scenario", txt = "Set up the scenario: give the run a name, check the years, and change fleet effort or closures if you want (leave the defaults for a first run).")
+      else if (!done[["run"]]) list(i = 3, tab = "3 Run", txt = "Scenario ready? Go to Run and click the big Run button.")
+      else if (!done[["compare"]]) list(i = 4, tab = "4 Results", txt = "Your run is done: see its time series and maps in Results. To compare, change the scenario (e.g. a closure) and run it again.")
+      else list(i = 5, tab = "5 Compare", txt = "Compare two runs side by side in Compare, or test many combinations at once with the Batch box in 2 Scenario.")
     list(done = done, next_step = n) })
   output$guide <- renderUI({ g <- guide(); d <- g$done; n <- g$next_step
-    lab <- c("1 Docker", "2 Model", "3 Scenario", "4 Run", "5 Results", "6 Compare")
+    lab <- c("1 Model (Docker and model)", "2 Scenario", "3 Run", "4 Results", "5 Compare")    # the same numbers as the tabs
     st <- vapply(seq_along(lab), function(k) if (k == n$i) "now" else if (d[[k]]) "done" else "", "")
     tags$div(class = "dm-guide",
       tags$div(class = "dm-steps", lapply(seq_along(lab), function(k) tags$span(class = paste("dm-step", st[k]), paste0(if (st[k] == "done") "\u2714 " else "", lab[k])))),
@@ -255,7 +256,7 @@ server <- function(input, output, session) {
     updateSelectInput(session, "env_scen", choices = if (nrow(s)) stats::setNames(s$dir, paste(s$scenario, "-", s$grid)) else c("No 05b maps found" = "")) })
   b_vars <- reactive({ d <- input$env_scen; if (is.null(d) || !nzchar(d) || !file.exists(file.path(d, "ecospace_driver_index.csv"))) return(character(0))
     v <- unique(ewer_builder_index(d)$variable); stats::setNames(v, ifelse(v %in% names(VAR_LAB), paste0(VAR_LAB[v], " (", v, ")"), v)) })
-  conn_ds <- reactive({ m <- rv$model; f <- input$drivers_file
+  conn_ds <- reactive({ m <- rv$model; f <- input$drivers_file; if (identical(f, "(none)")) f <- ""
     if (is.null(m) || is.null(f) || !nzchar(f)) return(data.table())
     dd <- ewer_driver_datasets(file.path(m$dir, f))
     if (nrow(m$connections)) dd <- merge(dd, m$connections[, .(guid, layer, connected_as = variable)], by = "guid", all.x = FALSE) else dd <- dd[0]
@@ -288,9 +289,10 @@ server <- function(input, output, session) {
     dd <- conn_ds(); drv <- character(0); mods <- list()
     if (nrow(dd)) for (i in seq_len(nrow(dd))) { v <- input[[paste0("drv_", i)]] %||% ""; if (nzchar(v)) drv[dd$dataset[i]] <- v
       op <- input[[paste0("drvop_", i)]] %||% ""; if (nzchar(op)) mods[[dd$dataset[i]]] <- list(op = op, value = as.numeric(input[[paste0("drvval_", i)]] %||% 0)) }
-    list(model_file = m$file, ecosim = input$ecosim %||% m$ecosim[1], timeseries = input$timeseries %||% "", ecospace = input$ecospace %||% "",
+    nn <- function(x) if (is.null(x) || identical(x, "(none)")) "" else x      # "(none)" in the dropdowns = not used
+    list(model_file = m$file, ecosim = input$ecosim %||% m$ecosim[1], timeseries = nn(input$timeseries), ecospace = nn(input$ecospace),
          years = input$years, spinup = input$spinup, save_first = input$save_first, ibm = input$ibm,
-         drivers_file = input$drivers_file %||% "", drivers_src = input$drivers_file %||% "",
+         drivers_file = nn(input$drivers_file), drivers_src = nn(input$drivers_file),
          effort = eff, mpa = mpa, responses = resp, builder_drivers = drv, drv_mods = mods)
   })
   ## the run uses its own driver file when maps are replaced or changed
