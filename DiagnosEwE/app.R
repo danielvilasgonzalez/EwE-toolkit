@@ -46,7 +46,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
   title = suite_brand("diagnosewe"), window_title = "DiagnosEwE", id = "nav", fillable = FALSE,
   theme = suite_theme("diagnosewe"),
   header = tagList(suite_page_parts("diagnosewe", .repo, "Diagnostics of Ecopath, Ecosim and Ecospace models"),
-                   tags$style(HTML(".table{font-size:.82rem} .dg-num{font-size:1.6rem;font-weight:600} .dg-box{border:1px solid #e3d5c4;border-radius:8px;padding:8px 14px;margin-bottom:8px}"))),
+                   tags$style(HTML(".table{font-size:.82rem} .dg-num{font-size:1.6rem;font-weight:600} .dg-box{border:1px solid #e3d5c4;border-radius:8px;padding:8px 14px;margin-bottom:8px} td.dg-wrap{white-space:normal;min-width:260px;font-size:.78rem;line-height:1.25}"))),
   bslib::nav_panel(suite_tab("1", "Model"), value = "1 Model",
     bslib::layout_columns(col_widths = c(6, 6),
       .card("Model to check", step = "1", icon = "\U0001f41f",
@@ -58,7 +58,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       .card("Summary", step = "1", icon = "\U0001f50e", uiOutput("summary")))),
   bslib::nav_panel(suite_tab("2", "Groups"), value = "2 Groups",
     .card("Groups", step = "2", icon = "\U0001f9fe",
-      .help("Red: EwE cannot balance the group as it is (EE above 1, catch above production, P/Q above 0.5, no respiration left, missing values, empty diet). ",
+      .help("Sorted worst first. Red: EwE cannot balance the group as it is (EE above 1, catch above production, P/Q above 0.5, no respiration left, missing values, empty diet). ",
             "Yellow: unusual (P/Q outside 0.1-0.3, cannibalism above 5%). TL = trophic level from the diet; EE = (predation + catch) / production, ",
             "EE_pred and EE_fish its two parts; RA = respiration / assimilation; RB = respiration / biomass. Limits: CHECK_LIMITS in DiagnosEwE/lib_ecopath_checks.R."),
       checkboxInput("flagged", "Only groups with a flag", TRUE),
@@ -69,15 +69,15 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         .help("Pre-balance diagnostics (PREBAL): biomass, and the rates of predators, should fall with trophic level; biomass should span about 5 to 7 orders of magnitude. ",
               "Line: least-squares fit of log10(value) on trophic level, band its 95% confidence interval. Labelled: groups whose standardised residual is beyond 2 (to check, not wrong by themselves). Mammals and birds have high Q/B by nature."),
         selectInput("pb_var", NULL, c("Biomass (t/km2)" = "B", "P/B (/year)" = "PB", "Q/B (/year)" = "QB"), width = "220px"),
-        plotOutput("prebal_plot", height = "460px")),
+        plotOutput("prebal_plot", height = "520px")),
       .card("Slopes and span", step = "3", icon = "\U0001f4cf", tableOutput("prebal_tab"), uiOutput("span"), tableOutput("off_tab"))),
     .card("P/Q of each group", step = "3", icon = "\u2696\ufe0f",
       .help("Gross efficiency P/Q: mostly 0.1-0.3 (shaded), above 0.5 rare. Mammals and birds are much lower by nature."),
-      plotOutput("pq_plot", height = "720px"))),
+      plotOutput("pq_plot", height = "auto"))),
   bslib::nav_panel(suite_tab("4", "Balance"), value = "4 Balance",
     .card("Ecotrophic efficiency", step = "4", icon = "\u2696\ufe0f",
       .help("EE of each group with a biomass and a P/B; colour and shape: whether predation (from the diet matrix) or catch is the larger part. Above 1 (dashed line) the group cannot balance: lower predation on it (diet), its catch, or raise its biomass or P/B, whichever is least certain."),
-      plotOutput("ee_plot", height = "760px")),
+      plotOutput("ee_plot", height = "auto")),
     .card("Who eats the groups with EE above 1", step = "4", icon = "\U0001f988", tableOutput("pred_tab"))),
   bslib::nav_panel(suite_tab("5", "Report"), value = "5 Report",
     .card("Report", step = "5", icon = "\U0001f4e6",
@@ -87,13 +87,16 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
 
 server <- function(input, output, session) {
   rv <- reactiveValues(x = NULL, ch = NULL, pb = NULL, err = NULL)
-  observeEvent(input$load, {
+  ## the model is checked by itself on start when the default folder holds one; Check does it again
+  .load_model <- function() {
     rv$err <- NULL
     x <- tryCatch(if (input$src == "csv") ecopath_read_ewe_csv(trimws(input$csv_dir)) else ecopath_read_inputs(trimws(input$wb_path)),
                   error = function(e) { rv$err <- conditionMessage(e); NULL })
     if (is.null(x)) { if (is.null(rv$err)) rv$err <- "The model could not be read."; return() }
     rv$x <- x; rv$ch <- ecopath_input_checks(x); rv$pb <- ecopath_prebal(x, rv$ch)
-  })
+  }
+  observeEvent(input$load, .load_model())
+  observeEvent(input$csv_dir, if (nzchar(.def_dir) && identical(input$csv_dir, .def_dir)) .load_model(), once = TRUE)
   output$summary <- renderUI({
     if (!is.null(rv$err)) return(tags$div(class = "text-danger", rv$err))
     ch <- rv$ch; if (is.null(ch)) return(.help("Choose the model and press Check."))
@@ -108,10 +111,18 @@ server <- function(input, output, session) {
   })
   output$groups <- DT::renderDT({
     ch <- rv$ch; req(ch); if (isTRUE(input$flagged)) ch <- ch[severity != "ok"]
+    ch <- ch[order(match(severity, c("error", "warn", "ok")), -fifelse(is.finite(EE), EE, -1))]   # worst first
+    lead <- c("num", "name", "severity", "flags", "TL", "B", "PB", "QB", "PQ", "EE", "EE_pred", "EE_fish")
+    ch <- ch[, c(lead, setdiff(names(ch), lead)), with = FALSE]
     num <- c("TL", "B", "PB", "QB", "PQ", "EE_input", "U", "landings", "discards", "catch", "F", "M2", "EE", "EE_pred", "EE_fish", "RA", "RB", "diet_sum", "cannibalism")
-    DT::datatable(ch, rownames = FALSE, filter = "top", options = list(pageLength = 25, scrollX = TRUE)) |>
+    txt <- match(c("flags", "main_predators"), names(ch)) - 1L
+    DT::datatable(ch, rownames = FALSE, class = "compact hover", filter = "none",
+                  options = list(pageLength = 25, scrollX = TRUE, autoWidth = FALSE, dom = "ftip",
+                                 columnDefs = list(list(targets = txt, width = "320px", className = "dg-wrap"),
+                                                   list(targets = setdiff(seq_along(ch) - 1L, txt), className = "dt-nowrap")))) |>
       DT::formatSignif(num, 3) |>
-      DT::formatStyle("severity", target = "row", backgroundColor = DT::styleEqual(c("error", "warn"), c("#fde2e1", "#fff4d6")))
+      DT::formatStyle("severity", target = "row", backgroundColor = DT::styleEqual(c("error", "warn"), c("#fbd5d2", "#ffefc7"))) |>
+      DT::formatStyle("severity", fontWeight = "bold", color = DT::styleEqual(c("error", "warn"), c("#9b1c12", "#7a5200")))
   })
   ## PREBAL figure: one variable against trophic level
   .prebal_fig <- function(v) {
@@ -132,13 +143,13 @@ server <- function(input, output, session) {
       labs(x = "Trophic level", y = paste(lab, "(log scale)"), title = sprintf("%s across trophic levels (n = %d groups)", lab, nrow(d))) +
       wm_theme(base_size = 13, grid = "y")
   }
-  output$prebal_plot <- renderPlot(.prebal_fig(input$pb_var))
+  output$prebal_plot <- renderPlot(.prebal_fig(input$pb_var), res = 110)
   output$prebal_tab <- renderTable({ s <- rv$pb$summary; req(s)
     s[, .(Variable = variable, n, `Slope (log10 per TL)` = round(slope_log10_per_TL, 3), `95% CI` = sprintf("%.3f to %.3f", slope_lo95, slope_hi95),
           `Change per TL` = sprintf("%+.0f%%", change_per_TL_pct), R2 = round(r2, 2))] })
   output$span <- renderUI({ s <- rv$pb$span; req(s); tags$p(sprintf("Biomass span: %.1f orders of magnitude (expected %s): %s.", s$orders_of_magnitude, s$expected, s$flag)) })
   output$off_tab <- renderTable({ o <- rv$pb$off_slope; req(o); if (!nrow(o)) return(NULL)
-    o[, .(Group = name, Variable = variable, TL = round(TL, 2), Value = signif(value, 3), Where = direction)] })
+    o[, .(Group = name, Variable = variable, TL = sprintf("%.2f", TL), Value = vapply(value, function(v) format(signif(v, 3), scientific = FALSE, drop0trailing = TRUE), ""), Where = direction)] })
   .pq_fig <- function() {
     ch <- rv$ch; req(ch); d <- ch[type == "consumer" & is.finite(PQ)]
     d[, name := factor(name, levels = name[order(PQ)])]
@@ -158,7 +169,7 @@ server <- function(input, output, session) {
            title = sprintf("Gross efficiency of %d consumer groups: %d outside 0.1-0.3", nrow(d), sum(d$status %in% c("outside 0.1-0.3", "above 0.5 (rare)")))) +
       wm_theme(base_size = 12, grid = "x")
   }
-  output$pq_plot <- renderPlot(.pq_fig())
+  output$pq_plot <- renderPlot(.pq_fig(), res = 110, height = function() { ch <- rv$ch; if (is.null(ch)) 300 else 160 + 19 * sum(ch$type == "consumer" & is.finite(ch$PQ)) })
   .ee_fig <- function() {
     ch <- rv$ch; req(ch); d <- ch[is.finite(EE)]
     floor_v <- 0.001
@@ -176,9 +187,9 @@ server <- function(input, output, session) {
            title = sprintf("EE of %d groups: %d above 1 (dashed line)", nrow(d), sum(d$EE > 1))) +
       wm_theme(base_size = 12, grid = "x")
   }
-  output$ee_plot <- renderPlot(.ee_fig())
+  output$ee_plot <- renderPlot(.ee_fig(), res = 110, height = function() { ch <- rv$ch; if (is.null(ch)) 300 else 160 + 19 * sum(is.finite(ch$EE)) })
   output$pred_tab <- renderTable({ ch <- rv$ch; req(ch); p <- ch[!is.na(main_predators)][order(-EE)]
-    if (!nrow(p)) return(NULL); p[, .(Group = name, EE = signif(EE, 3), `Main predators (share of predation)` = main_predators)] })
+    if (!nrow(p)) return(NULL); p[, .(Group = name, EE = vapply(EE, function(v) format(signif(v, 3), drop0trailing = TRUE), ""), `Main predators (share of predation)` = main_predators)] })
   output$dl <- downloadHandler(function() paste0("DiagnosEwE_ecopath_", format(Sys.time(), "%Y%m%d"), ".zip"), function(file) {
     req(rv$ch); d <- file.path(tempdir(), paste0("dg_", as.integer(Sys.time()))); dir.create(d)
     w <- function(x, f) fwrite(x, file.path(d, f), sep = ";", dec = ",")

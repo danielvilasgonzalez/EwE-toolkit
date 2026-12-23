@@ -53,8 +53,10 @@ suite_css <- function(app) {
   .wm-banner { display: flex; justify-content: space-between; align-items: center; gap: 1.2rem; flex-wrap: wrap;
                background: #fff; border-radius: 14px; box-shadow: 0 2px 12px rgba(16,42,67,.08);
                padding: .55rem 1.2rem; margin: .2rem 0 1.1rem; }
-  .wm-banner img.wm-logo { height: 104px; width: auto; max-width: 100%%; }
+  .wm-banner img.wm-logo { height: 132px; width: auto; max-width: 100%%; }
   .wm-banner img.wm-imares { height: 60px; width: auto; }
+  table.dataTable tbody tr > td { box-shadow: none !important; }               /* let row colours (formatStyle target = row) show through Bootstrap 5 */
+  table.dataTable td.dt-nowrap, table.dataTable th.dt-nowrap { white-space: nowrap; }
   .wm-banner .wm-right { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .wm-gh { display: flex; align-items: center; gap: .45rem; padding: .35rem .8rem; border: 1px solid #d0d7de; border-radius: 2rem;
            color: #24292f !important; text-decoration: none; font-weight: 600; font-size: .88rem; white-space: nowrap; }

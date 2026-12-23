@@ -110,7 +110,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
           actionButton("s_inc", "Include selected"), actionButton("s_exc", "Exclude selected", class = "ms-1"),
           actionButton("s_add", "Add open-access PDFs of selected to the library", class = "btn-primary ms-1"),
           downloadButton("s_dl", "Results (.csv)", class = "ms-1"))),
-        selectInput("s_show", NULL, c("To screen (not in the database)" = "new", "Included" = "include", "Excluded" = "exclude", "Already in the database" = "in_db", "All" = "all"), width = "220px"),
+        selectInput("s_show", NULL, c("To screen (not in the database)" = "new", "Included" = "include", "Excluded" = "exclude", "Already in the database" = "in_db", "All" = "all"), width = "300px"),
         DT::DTOutput("s_tbl"), uiOutput("s_abs"))),
     .card("Papers to get (included, not open access)", step = "2", icon = "\U0001f512",
       .help("Included works with no open-access PDF and not yet in the library. Get each one legally: ",
@@ -122,7 +122,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         actionButton("g_na", "Mark: not available", class = "ms-1"), actionButton("g_reset", "Mark: to get", class = "ms-1"),
         downloadButton("g_surad", "List for the library / SURAD (.csv)", class = "ms-1"),
         actionButton("g_mail", "E-mail to the author", class = "ms-1"))),
-      selectInput("g_show", NULL, c("To get" = "to get", "Requested" = "requested", "Not available" = "not available", "Got it" = "got it", "All" = "all"), width = "220px"),
+      selectInput("g_show", NULL, c("To get" = "to get", "Requested" = "requested", "Not available" = "not available", "Got it" = "got it", "All" = "all"), width = "300px"),
       DT::DTOutput("g_tbl"))),
 
   bslib::nav_panel(suite_tab("3", "Documents"), value = "3 Documents",
@@ -194,7 +194,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         DT::DTOutput("rec_tbl"))),
     bslib::layout_columns(col_widths = c(6, 6),
       .card("Page of the selected record", step = "5", icon = "\U0001f4c4", uiOutput("ev_box"), uiOutput("page_img")),
-      .card("Diets: sum of each table (subtotal rows left out)", step = "5", icon = "\U0001f4ca", plotOutput("sum_plot", height = "420px"),
+      .card("Diets: sum of each table (subtotal rows left out)", step = "5", icon = "\U0001f4ca", uiOutput("sum_plot_ui"),
         .help("Each bar is one diet (predator subgroup x table); %W, %N and %IRI should reach about 100 when the table is complete."),
         textInput("code_q", "Find a code in the template", placeholder = "e.g. Merluccius, Nephrops, detritus", width = "100%"),
         tableOutput("code_hits"))),
@@ -648,6 +648,7 @@ server <- function(input, output, session) {
     f <- file.path(rv$dir, "pages", sprintf("p%03d.png", p)); dir.create(dirname(f), showWarnings = FALSE)
     if (!file.exists(f)) dm_page_png(.pdf(), p, 110, f)
     tags$div(class = "dm-page", tags$img(src = paste0("data:image/png;base64,", base64enc::base64encode(f)))) })
+  output$sum_plot_ui <- renderUI(if (!NROW(tryCatch(recs(), error = function(e) NULL))) .help("Open a document with records to see the sum of each diet table.") else plotOutput("sum_plot", height = "420px"))
   output$sum_plot <- renderPlot({ r <- recs(); if (!nrow(r)) return(NULL)
     r <- copy(r)[!is_subtotal %in% TRUE]
     for (v in c("weight", "number", "iri")) if (!v %in% names(r)) set(r, j = v, value = NA_real_)

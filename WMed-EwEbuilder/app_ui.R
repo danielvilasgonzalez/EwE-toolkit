@@ -21,6 +21,10 @@ library(shiny)
 ## without the online basemap.
 .land_geojson <- if (file.exists("land_westmed.geojson"))
   paste(readLines("land_westmed.geojson", warn = FALSE), collapse = "") else "null"
+## Country borders and names (Natural Earth 1:10m admin-0 countries, public
+## domain; made by make_country_borders.R) for the management measures map
+.countries_geojson <- if (file.exists("countries_westmed.geojson"))
+  paste(readLines("countries_westmed.geojson", warn = FALSE), collapse = "") else "null"
 ## Spatial fisheries management measures (data/management_measures/, drawn by
 ## make_management_footprints.R): the map of the management measures explorer
 .mgmt_file <- file.path("..", "data", "management_measures", "spatial_footprints.geojson")
@@ -73,6 +77,13 @@ tagList(
     .wm-gl-legend { position: absolute; right: 8px; top: 8px; z-index: 2; }
     .wm-gl-tip .maplibregl-popup-content { padding: 4px 8px; font-size: .8rem; }
     #wm-map .leaflet-tooltip { font-weight: 600; }
+    table.dataTable tbody tr > td { box-shadow: none !important; }
+    table.dataTable td.dt-nowrap, table.dataTable th.dt-nowrap { white-space: nowrap; }
+    table.dataTable td.wm-wrap { white-space: normal; min-width: 260px; font-size: .78rem; line-height: 1.25; }
+    #wm-ecopath-check-box .dataTables_filter { float: none; text-align: left; }
+    .wm-ctry-lab { background: none; border: none; font: 600 12px/1 system-ui, sans-serif; color: #4a4237; white-space: nowrap; transform: translate(-50%, -50%);
+                   text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff; text-transform: uppercase; letter-spacing: .06em; }
+    .wm-ctry-lab.wm-ctry-small { font-weight: 500; font-size: 10px; color: #7a7466; letter-spacing: .02em; }
     .wm-legend { background: rgba(255,255,255,.92); padding: .4rem .6rem; border-radius: 8px; font-size: .75rem;
                  line-height: 1.5; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
     .wm-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px;
@@ -194,7 +205,7 @@ tagList(
                  class = "btn-sm btn-outline-primary",
                  title = "Ecospace simulations in space and time under different parameter configurations: batches, maps and comparisons"),
     actionButton("suite_diag", tagList(tags$img(src = "images/diagnosewe_icon.png", alt = "", style = "height:22px;margin-right:.35rem;vertical-align:-5px"), "DiagnosEwE"),
-                 class = "btn-sm", style = "border-color:#b45f13;color:#7a3e0c",
+                 class = "btn-sm", style = "background:#fff;border:1px solid #b45f13;color:#7a3e0c",
                  title = "Diagnostics of an EwE model: flags per group, PREBAL checks across trophic levels, EE and what drives it, a report"),
     uiOutput("suite_links", inline = TRUE),
     tags$small(class = "text-muted", "each opens in a new tab, started from this R session (first start: a few seconds)"),
@@ -487,16 +498,17 @@ tagList(
             checkboxInput("ec_flagged", "Only groups with a flag", TRUE),
             downloadButton("dl_ecopath_checks", "Download the table (csv)", class = "btn-sm btn-outline-secondary")),
         uiOutput("ec_summary"),
-        DT::DTOutput("ec_table"),
+        tags$div(style = "overflow-x:auto", DT::DTOutput("ec_table")),   # scrolls sideways without DataTables scrollX, which fails inside a closed card
         tags$div(class = "wm-help mt-1", "Columns: B biomass (t/km\u00b2), PB and QB (/year), PQ = P/B / Q/B, catch = landings + discards (t/km\u00b2/year), F = catch / B, EE = (predation + catch) / production, EE_pred and EE_fish its two parts, diet_sum the FG's diet column, main_predators who eats most of a group with EE above 1."))),
     tags$details(class = "card mb-3", id = "wm-mgmt-box",
       tags$summary(class = "card-header py-2", tags$strong("Fisheries management measures explorer")),
-      tags$div(class = "wm-help px-3 pt-2", "Spatial measures in force in a year (EU, GFCM and national acts, data/management_measures/): closures, depth and coastal limits, fisheries restricted areas. Click an area for the measure and its legal reference."),
+      tags$div(class = "wm-help px-3 pt-2", "Spatial measures in force at any time between the two years (EU, GFCM and national acts, data/management_measures/): closures, depth and coastal limits, fisheries restricted areas. Choosing a country keeps the measures that apply to its fleets and zooms to its GSAs (outlined). Click an area for the measure and its legal reference."),
       tags$div(class = "card-body py-2",
         div(class = "d-flex flex-wrap align-items-end gap-3 mb-2",
-            tags$div(style = "min-width:260px;", tags$label(class = "form-label mb-0", `for` = "mg_year", "Year: ", tags$b(id = "mg_year_lab", "2010")),
-                     tags$input(id = "mg_year", type = "range", min = 1995, max = 2026, value = 2010, step = 1, class = "form-range")),
-            tags$label(class = "form-check", tags$input(id = "mg_all", type = "checkbox", class = "form-check-input"), " all years"),
+            tags$div(style = "min-width:300px;", tags$label(class = "form-label mb-0", "Years: ", tags$b(id = "mg_year_lab", "1995\u20132026")),
+                     tags$div(class = "d-flex gap-2 align-items-center",
+                              tags$small("from"), tags$input(id = "mg_y1", type = "range", min = 1995, max = 2026, value = 1995, step = 1, class = "form-range"),
+                              tags$small("to"), tags$input(id = "mg_y2", type = "range", min = 1995, max = 2026, value = 2026, step = 1, class = "form-range"))),
             tags$div(tags$label(class = "form-label mb-0", `for` = "mg_country", "Country"),
                      tags$select(id = "mg_country", class = "form-select form-select-sm",
                                  tags$option(value = "", "all"), tags$option(value = "ES", "Spain"), tags$option(value = "FR", "France"),
@@ -645,7 +657,8 @@ tagList(
   ## filtered in the page (year, country, gear, restriction); made on first open.
   tags$script(HTML(r"---(
 (function () {
-  var map = null, layer = null, data = null;
+  var map = null, layer = null, data = null, ctry = null, gsaL = null, lastC = "";
+  var GSA_OF = { ES: [1, 2, 5, 6], MA: [3], DZ: [4], FR: [7, 8], IT: [9, 10, 11], TN: [12] };   // GFCM GSAs of each coastal country
   var STY = { full: { color: '#D55E00', dash: null }, seasonal: { color: '#E69F00', dash: '6 4' },
               cap: { color: '#0072B2', dash: null }, habitat: { color: '#009E73', dash: null } };
   function kind(p) {
@@ -655,11 +668,12 @@ tagList(
     if ((p.rule_type || p.spatial_id || '').indexOf('SR00') === 0 && /seagrass/i.test(p.area_name || '')) return 'habitat';
     return 'full';
   }
+  function yrs() { var a = +document.getElementById('mg_y1').value, b = +document.getElementById('mg_y2').value; return [Math.min(a, b), Math.max(a, b)]; }
   function yr(d, end) { if (!d) return end ? 9999 : -9999; var y = parseInt(String(d).slice(0, 4), 10); return isNaN(y) ? (end ? 9999 : -9999) : y; }
   function esc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }).replace(/\|/g, ', '); }
   function keep(p) {
-    var all = document.getElementById('mg_all').checked, y = +document.getElementById('mg_year').value;
-    if (!all && (yr(p.start_date, false) > y || yr(p.end_date, true) < y)) return false;
+    var r = yrs();
+    if (yr(p.start_date, false) > r[1] || yr(p.end_date, true) < r[0]) return false;   // in force at some time in [from, to]
     var c = document.getElementById('mg_country').value; if (c && ('|' + (p.country || '') + '|').indexOf('|' + c + '|') === -1) return false;
     var g = document.getElementById('mg_gear').value;
     if (g && !g.split('|').some(function (k) { return ('|' + (p.restricted_gear || '') + '|').indexOf('|' + k + '|') !== -1; })) return false;
@@ -684,7 +698,7 @@ tagList(
   }
   function draw() {
     if (!map) return;
-    document.getElementById('mg_year_lab').textContent = document.getElementById('mg_all').checked ? 'all' : document.getElementById('mg_year').value;
+    var r = yrs(); document.getElementById('mg_year_lab').textContent = r[0] === r[1] ? String(r[0]) : r[0] + '\u2013' + r[1];
     if (layer) map.removeLayer(layer);
     var n = 0, area = 0;
     layer = L.geoJSON(data, {
@@ -694,6 +708,20 @@ tagList(
         l.bindTooltip(esc(f.properties.area_name), { sticky: true }); }
     }).addTo(map);
     document.getElementById('wm-mgmt-info').textContent = n + ' area(s) shown' + (n ? ' (overlapping; listed areas sum to ' + Math.round(area).toLocaleString() + ' km\u00b2, not the protected area)' : '') + '.';
+    var c = document.getElementById('mg_country').value;
+    if (ctry) ctry.setStyle(function (f) { var on = c && f.properties.iso2 === c;
+      return { color: on ? '#7a3e0c' : '#8a8170', weight: on ? 2.2 : 0.8, fill: false }; });
+    var g = GSA_OF[c] || [];                 // the country's GSAs: outlined, and the map zooms to them
+    if (gsaL) gsaL.setStyle(function (f) { var on = g.indexOf(+f.properties.gsa_num) !== -1;
+      return { color: '#0b4f6c', weight: on ? 2.4 : 1, dashArray: on ? null : '5 4', fill: false }; });
+    if (c !== lastC) {                       // zoom only when the country changes, not on every filter
+      lastC = c;
+      var bb = null;
+      if (gsaL && g.length) gsaL.eachLayer(function (l) { if (g.indexOf(+l.feature.properties.gsa_num) !== -1) bb = bb ? bb.extend(l.getBounds()) : L.latLngBounds(l.getBounds().getSouthWest(), l.getBounds().getNorthEast()); });
+      if (!c) map.setView([40, 4], 5);
+      else if (bb && bb.isValid()) map.fitBounds(bb, { padding: [15, 15] });
+      else if (ctry) ctry.eachLayer(function (l) { if (l.feature.properties.iso2 === c) map.fitBounds(l.getBounds(), { padding: [20, 20] }); });
+    }
   }
   function ensure() {
     if (map) return true;
@@ -702,12 +730,19 @@ tagList(
     try { data = JSON.parse(document.getElementById('wm-mgmt-geojson').textContent); } catch (e) { data = null; }
     if (!data) { document.getElementById('wm-mgmt-map').innerHTML = '<div style="padding:1rem">No spatial_footprints.geojson yet: run source("WMed-EwEbuilder/make_management_footprints.R") from the repository folder.</div>'; return false; }
     map = L.map('wm-mgmt-map', { zoomSnap: 0.25 }).setView([40, 4], 5);
+    map.createPane('mgBorders'); map.getPane('mgBorders').style.zIndex = 390; map.getPane('mgBorders').style.pointerEvents = 'none';
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri - GEBCO, NOAA, Garmin', maxZoom: 10 }).addTo(map);
     map.createPane('mgLand'); map.getPane('mgLand').style.zIndex = 380;
     try { var land = JSON.parse(document.getElementById('wm-land-geojson').textContent);
       if (land) L.geoJSON(land, { pane: 'mgLand', interactive: false, style: { color: '#7a7466', weight: 0.6, fillColor: '#e9e4d8', fillOpacity: 1 } }).addTo(map); } catch (e) {}
     try { var gsa = JSON.parse(document.getElementById('wm-gsa-geojson').textContent);
-      if (gsa) L.geoJSON(gsa, { interactive: false, style: { color: '#0b4f6c', weight: 1, dashArray: '5 4', fill: false } }).addTo(map); } catch (e) {}
+      if (gsa) gsaL = L.geoJSON(gsa, { interactive: false, style: { color: '#0b4f6c', weight: 1, dashArray: '5 4', fill: false } }).addTo(map); } catch (e) {}
+    try { var cg = JSON.parse(document.getElementById('wm-countries-geojson').textContent);   // country borders and names
+      if (cg) { ctry = L.geoJSON(cg, { pane: 'mgBorders', interactive: false, style: { color: '#8a8170', weight: 0.8, fill: false } }).addTo(map);
+        var MAIN = ['ES', 'FR', 'IT', 'MA', 'DZ', 'TN'];
+        cg.features.forEach(function (f) { var p = f.properties, big = MAIN.indexOf(p.iso2) !== -1;
+          L.marker([p.label_lat, p.label_lon], { interactive: false, pane: 'mgBorders',
+            icon: L.divIcon({ className: 'wm-ctry-lab' + (big ? '' : ' wm-ctry-small'), html: esc(p.name), iconSize: null }) }).addTo(map); }); } } catch (e) {}
     var lg = L.control({ position: 'bottomright' });
     lg.onAdd = function () { var d = L.DomUtil.create('div', 'wm-legend');
       d.innerHTML = '<i style="background:#D55E00"></i>Full prohibition<br><i style="background:#E69F00"></i>Seasonal closure (dashed)<br>' +
@@ -717,7 +752,7 @@ tagList(
     return true;
   }
   document.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'wm-mgmt-box' && e.target.open) { if (ensure()) draw(); } }, true);
-  ['mg_year', 'mg_all', 'mg_country', 'mg_gear', 'mg_type'].forEach(function (id) {
+  ['mg_y1', 'mg_y2', 'mg_country', 'mg_gear', 'mg_type'].forEach(function (id) {
     document.addEventListener('input', function (e) { if (e.target && e.target.id === id) draw(); });
     document.addEventListener('change', function (e) { if (e.target && e.target.id === id) draw(); });
   });
@@ -844,6 +879,7 @@ tagList(
   tags$script(type = "application/json", id = "wm-gsa-geojson", HTML(.gsa_geojson)),
   tags$script(type = "application/json", id = "wm-land-geojson", HTML(.land_geojson)),
   tags$script(type = "application/json", id = "wm-mgmt-geojson", HTML(.mgmt_geojson)),
+  tags$script(type = "application/json", id = "wm-countries-geojson", HTML(.countries_geojson)),
   tags$script(HTML(r"---(
 (function () {
   var UNSURVEYED = [3, 4, 12];

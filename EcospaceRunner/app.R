@@ -222,7 +222,7 @@ server <- function(input, output, session) {
   output$model_summary <- renderUI({ m <- rv$model; if (is.null(m)) return(.help("No model loaded."))
     tags$div(tags$b(m$file), tags$br(), sprintf("%d groups, %d fleets; Ecosim: %s; Ecospace: %s; %d driver file(s)",
              nrow(m$groups), nrow(m$fleets), paste(m$ecosim, collapse = ", "), paste(m$ecospace, collapse = ", ") %||% "none", length(m$driver_files))) })
-  output$model_tables <- renderUI({ m <- rv$model; if (is.null(m)) return(NULL)
+  output$model_tables <- renderUI({ m <- rv$model; if (is.null(m)) return(.help("Load a model (or the example) to see its groups, fleets, maps and drivers here."))
     dd <- if (length(m$driver_files)) ewer_driver_datasets(file.path(m$dir, m$driver_files[1])) else data.table()
     if (nrow(dd) && nrow(m$connections)) dd <- merge(dd, m$connections[, .(guid, layer, connected_as = variable)], by = "guid", all.x = TRUE)
     bslib::layout_columns(col_widths = c(3, 3, 6),

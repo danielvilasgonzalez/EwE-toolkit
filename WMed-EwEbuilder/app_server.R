@@ -1818,9 +1818,16 @@ output$ec_table <- DT::renderDT({
   if (isTRUE(input$ec_flagged)) ch <- ch[severity != "ok"]
   ch <- ch[order(match(severity, c("error", "warn", "ok")), -EE)]          # errors first, largest EE first
   num <- c("TL", "B", "PB", "QB", "PQ", "EE_input", "U", "landings", "discards", "catch", "F", "M2", "EE", "EE_pred", "EE_fish", "RA", "RB", "diet_sum", "cannibalism")
-  DT::datatable(ch, rownames = FALSE, filter = "top", options = list(pageLength = 25, scrollX = TRUE)) |>
-    DT::formatSignif(num, 3) |>
-    DT::formatStyle("severity", target = "row", backgroundColor = DT::styleEqual(c("error", "warn"), c("#fde2e1", "#fff4d6")))
+  lead <- c("num", "name", "severity", "flags", "TL", "B", "PB", "QB", "PQ", "EE", "EE_pred", "EE_fish")
+  ch <- ch[, c(intersect(lead, names(ch)), setdiff(names(ch), lead)), with = FALSE]
+  txt <- match(intersect(c("flags", "main_predators"), names(ch)), names(ch)) - 1L
+  DT::datatable(ch, rownames = FALSE, class = "compact hover",
+                options = list(pageLength = 25, dom = '<"mb-1"f>t<"d-flex justify-content-between align-items-center mt-1"ip>',
+                               columnDefs = list(list(targets = txt, width = "300px", className = "wm-wrap"),
+                                                 list(targets = setdiff(seq_along(ch) - 1L, txt), className = "dt-nowrap")))) |>
+    DT::formatSignif(intersect(num, names(ch)), 3) |>
+    DT::formatStyle("severity", target = "row", backgroundColor = DT::styleEqual(c("error", "warn"), c("#fbd5d2", "#ffefc7"))) |>
+    DT::formatStyle("severity", fontWeight = "bold", color = DT::styleEqual(c("error", "warn"), c("#9b1c12", "#7a5200")))
 })
 output$dl_ecopath_checks <- downloadHandler(function() paste0("ecopath_input_checks_", .stamp(), ".csv"),
   function(file) { ch <- .ec_checks(); req(ch); fwrite(ch, file, sep = ";", dec = ",") })
@@ -1968,7 +1975,7 @@ output$fleet_plot_effort <- renderPlot({
   setNames(as.integer(fl$FG_num[match(nm, fl$FG_name)]), nm)
 }
 ## FGs sorted by FG number (names without a number last, alphabetically)
-.diet_fg_order <- function(nm) { nm <- unique(nm); n <- .diet_fg_num(nm); nm[order(is.na(n), n, nm)] }
+.diet_fg_order <- function(nm) { nm <- unique(as.character(nm)); if (!length(nm)) return(character(0)); n <- .diet_fg_num(nm); nm[order(is.na(n), n, nm)] }
 observe({
   t <- .diet_tabs(); if (is.null(t) || !length(t)) return()
   preds <- .diet_fg_order(unique(unlist(lapply(t, function(x) if (!is.null(x)) x$predator_fg))))

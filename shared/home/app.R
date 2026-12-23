@@ -51,7 +51,7 @@ ui <- bslib::page_fluid(theme = suite_theme("wmed_ewebuilder"),
     .home-head{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin:1.2rem 0 .4rem}
     .home-head h1{font-size:1.8rem;margin:0;color:#0b4f6c}
     .tool{border:1px solid #d5e0e8;border-radius:12px;padding:1rem;height:100%;display:flex;flex-direction:column;gap:.5rem;background:#fff}
-    .tool img{max-height:74px;max-width:100%;object-fit:contain;align-self:flex-start}
+    .tool img{max-height:124px;max-width:100%;object-fit:contain;align-self:flex-start}
     .tool h3{font-size:1.15rem;margin:0}
     .tool .what{flex:1;color:#333}
     .tool .first{font-size:.85rem;color:#666}
