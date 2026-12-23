@@ -19,7 +19,7 @@
 ## a new default, the global environment is cleared at the start
 ## (CLEAN_START = TRUE).
 ##
-## Every script writes its own log (output/YYYYMMDD_<script>_log.txt,
+## Every script writes its own log (output/logs/YYYYMMDD_<script>_log.txt,
 ## overwritten by a rerun on the same day).
 ##
 ## Last updated 2026-11-09.
@@ -249,7 +249,7 @@ source(file.path(git_dir, "WMed-EwEbuilder", "lib_output_tidy.R")); wmed_restore
            error = function(e) {
              while (sink.number() > 0) sink()   # close the step's log so the error shows in the console
              stop(sprintf("Step %d (%s) failed: %s\nSee %s for the full log.", i, script, conditionMessage(e),
-                          file.path(out_dir, paste0(format(Sys.Date(), "%Y%m%d"), "_", sub("\\.R$", "", script), "_log.txt"))),
+                          file.path(out_dir, "logs", paste0(format(Sys.Date(), "%Y%m%d"), "_", sub("\\.R$", "", script), "_log.txt"))),
                   call. = FALSE)
            })
   while (sink.number() > 0) sink()
@@ -313,6 +313,7 @@ if (isTRUE(RUN_VALIDATION) && 7 %in% RUN_STEPS) {
 if (exists("FG_SPECIES_FILE", envir = .GlobalEnv)) .rec_settings$FG_SPECIES_FILE <- basename(FG_SPECIES_FILE)
 tryCatch(wmed_write_run_record(out_dir, git_dir, pcloud_dir, .t0, .rec_settings, .step_minutes),
          error = function(e) message("[run record] not written: ", conditionMessage(e)))
+tryCatch(wmed_write_output_readme(out_dir), error = function(e) message("[output README] not written: ", conditionMessage(e)))
 
 ## EwE import tables (lib_ewe_export.R): the workbook's Ecopath inputs in
 ## the layout of EwE's own csv export, to out_dir/ewe_import/:

@@ -11,7 +11,7 @@
 ##  - wmed_data_catalogue(): every input data file the scripts name, found
 ##    in the shared data folder, with size, date and the scripts using it;
 ##    plus source/citation from data/data_sources.csv when that file exists.
-##  - wmed_write_run_record(): after a run, out_dir/run_record_<time>.json
+##  - wmed_write_run_record(): after a run, out_dir/logs/run_records/run_record_<time>.json
 ##    (settings, steps and minutes, git commit, R and package versions,
 ##    input files with size and date) and the same key facts on the
 ##    workbook's info sheet.
@@ -28,9 +28,9 @@ wmed_archive_previous_run <- function(out_dir, keep = getOption("wmed.keep_runs"
   dest <- file.path(out_dir, "previous_runs", format(file.mtime(wb), "%Y%m%d_%H%M"))
   if (dir.exists(dest)) return(invisible(dest))          # this run's previous state is already saved
   dir.create(dest, recursive = TRUE, showWarnings = FALSE)
-  logs <- list.files(out_dir, "^\\d{8}_0[1-6]_.*_log\\.txt$", full.names = TRUE)
+  logs <- list.files(c(file.path(out_dir, "logs"), out_dir), "^\\d{8}_0[1-6]_.*_log\\.txt$", full.names = TRUE)   # logs/ (and the folder itself, before logs/ existed)
   extra <- file.path(out_dir, c("validation/validation_summary_ALL.csv", "fisheries/F_by_fg.csv",
-                                Sys.glob(file.path(out_dir, "run_record_latest.json"))))
+                                Sys.glob(file.path(out_dir, c("logs/run_records/run_record_latest.json", "run_record_latest.json")))[1]))
   files <- c(wb, logs, extra[file.exists(extra)])
   file.copy(files, dest, overwrite = TRUE, copy.date = TRUE)
   old <- sort(list.dirs(file.path(out_dir, "previous_runs"), recursive = FALSE), decreasing = TRUE)
@@ -119,8 +119,9 @@ wmed_write_run_record <- function(out_dir, git_dir, pcloud_dir, t0, settings = l
     inputs = if (nrow(cat)) lapply(seq_len(nrow(cat)), function(i) as.list(cat[i, c("path_in_shared_data", "size_MB", "modified", "md5")])) else list())
   js <- if (requireNamespace("jsonlite", quietly = TRUE)) jsonlite::toJSON(rec, auto_unbox = TRUE, pretty = TRUE, null = "null") else
     paste(utils::capture.output(str(rec)), collapse = "\n")
-  f <- file.path(out_dir, paste0("run_record_", stamp, ".json"))
-  writeLines(js, f); file.copy(f, file.path(out_dir, "run_record_latest.json"), overwrite = TRUE)
+  rd <- file.path(out_dir, "logs", "run_records"); dir.create(rd, recursive = TRUE, showWarnings = FALSE)
+  f <- file.path(rd, paste0("run_record_", stamp, ".json"))
+  writeLines(js, f); file.copy(f, file.path(rd, "run_record_latest.json"), overwrite = TRUE)
   ## the same key facts on the workbook's info sheet
   wb <- file.path(out_dir, "ecopath_ecosim_inputs.xlsx")
   if (file.exists(wb) && exists("upsert_workbook_sheets") && requireNamespace("openxlsx", quietly = TRUE)) tryCatch({
@@ -141,4 +142,41 @@ wmed_write_run_record <- function(out_dir, git_dir, pcloud_dir, t0, settings = l
   }, error = function(e) message("[run record] info sheet not updated: ", conditionMessage(e)))
   message("[run record] ", basename(f), " written (settings, git commit ", rec$git_commit, ", ", nrow(cat), " input files with size, date and md5).")
   invisible(f)
+}
+
+## README.md of the output folder: what each folder holds, which step writes
+## it and what goes into EwE. Rewritten after every run; lists only what is
+## there.
+wmed_write_output_readme <- function(out_dir) {
+  what <- list(
+    c("ecopath_ecosim_inputs.xlsx", "All the inputs of the run in one workbook (01-04): FGs, biomass, catch, P/B, Q/B, diet, Ecosim series, references."),
+    c("ewe_import/", "**Import into EwE.** The tables as EwE reads them (Basic input, Diet, Landings, Discards, fleets, pedigree, traits, stanzas). Read <model>-CHECK_BEFORE_IMPORT.txt first."),
+    c("biomass/", "01 biomass: survey densities, biomass per FG, catchability, REVIEW tables."),
+    c("fisheries/", "02 fisheries: landings, discards and effort per fleet, F per FG and its comparison with stock assessments."),
+    c("pbqb-traits/", "03 P/B, Q/B and traits per species and FG, with sources."),
+    c("diet/", "04 diet matrix of each source and the merged matrix."),
+    c("environment/", "05 environment: Ecosim forcing series (ecosim_forcing_*.csv) and the Ecospace maps."),
+    c("environment/ecospace_drivers/", "**Ecospace maps** (ESRI ASCII grids), one folder per base grid: depth and habitat maps, monthly drivers in historical/ and in each climate scenario (ssp126, ssp370, ssp585). Use the maps of one grid only in a model."),
+    c("environment/ecospace_responses/", "Response functions of each FG to the drivers (Ecospace habitat capacity)."),
+    c("environment/ecospace_asc/", "Older, unfilled copies of the driver maps (05); not for Ecospace models."),
+    c("validation/", "06 diagnostics: checks of the run's outputs against independent data."),
+    c("plots/", "Figures of every step."),
+    c("custom_region/", "Outputs of a run on a region inside the model area."),
+    c("ewe_models/", "EcospaceRunner: models (EwE files, driver links)."),
+    c("ewe_runs/", "EcospaceRunner: results of each run."),
+    c("dietminer/", "DietMiner: documents, extracted diet records and exports."),
+    c("logs/", "One log per step and day (YYYYMMDD_<step>_log.txt); run_records/ holds the record of each run (settings, versions, inputs)."),
+    c("previous_runs/", "The workbook and logs of the last runs, kept to compare."),
+    c("shapefiles/", "Boundaries used by the maps (GSAs, model area)."),
+    c("_archive/", "Old files moved out of the way; nothing reads them."))
+  have <- vapply(what, function(w) file.exists(file.path(out_dir, sub("/$", "", w[1]))), logical(1))
+  cache <- list.files(out_dir, "_cache(\\.rds)?$", include.dirs = TRUE)
+  txt <- c("# Outputs of WMed-EwEbuilder", "",
+           paste0("Written by the EwE-toolkit after each run (", format(Sys.time(), "%Y-%m-%d %H:%M"), "). ",
+                  "What goes into EwE: **ewe_import/** (Ecopath) and **environment/ecospace_drivers/<grid>/** (Ecospace)."), "",
+           "| Folder or file | What it holds |", "|---|---|",
+           vapply(what[have], function(w) paste0("| `", w[1], "` | ", w[2], " |"), ""),
+           if (length(cache)) c("", paste0("Caches (downloads kept to make the next run faster; safe to delete): ", paste0("`", cache, "`", collapse = ", "), ".")))
+  writeLines(txt, file.path(out_dir, "README.md"))
+  invisible(file.path(out_dir, "README.md"))
 }

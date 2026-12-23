@@ -82,7 +82,7 @@ if (isTRUE(get0("QUICK_RUN", envir = .GlobalEnv, ifnotfound = FALSE))) {
   st <- system2(file.path(R.home("bin"), "Rscript"), shQuote(rs), stdout = TRUE, stderr = TRUE)
   message(sprintf("  finished in %.1f min", as.numeric(difftime(Sys.time(), t0, units = "mins"))))
   od <- sub("^.*Run folder: (.*) ===.*$", "\\1", grep("Run folder: .* ===", st, value = TRUE)[1])
-  logs <- if (!is.na(od) && dir.exists(od)) list.files(od, "_log\\.txt$", full.names = TRUE) else character(0)
+  logs <- if (!is.na(od) && dir.exists(od)) list.files(c(file.path(od, "logs"), od), "_log\\.txt$", full.names = TRUE) else character(0)
   .say(length(logs) >= 4, sprintf("logs written (%d)", length(logs)))
   for (f in logs) {
     l <- readLines(f, warn = FALSE)

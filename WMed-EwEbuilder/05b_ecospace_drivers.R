@@ -278,10 +278,17 @@ fwrite(index, file.path(out_d, "ecospace_driver_index.csv"))
 
 ## --- Check figure: mean map per variable -----------------------------------
 tryCatch({
-  png(file.path(out_d, "ecospace_driver_mean_maps.png"), width = 1800, height = 300 + 450 * ceiling(length(mean_maps) / 2), res = 150)
-  op <- par(mfrow = c(ceiling(length(mean_maps) / 2), 2), mar = c(2, 2, 2.5, 4))
-  for (v in names(mean_maps)) terra::plot(mean_maps[[v]], main = paste0(label, v, " (", unique(index[variable == v, unit]), "), mean of the time steps"))
-  par(op); dev.off()
+  ## one panel per variable, each with its own colour scale (different units); shared figure style
+  pl <- lapply(names(mean_maps), function(v) {
+    d <- as.data.frame(mean_maps[[v]], xy = TRUE, na.rm = TRUE); names(d)[3] <- "value"
+    ggplot2::ggplot(d, ggplot2::aes(x, y, fill = value)) + ggplot2::geom_raster() +
+      ggplot2::scale_fill_viridis_c(name = unique(index[variable == v, unit])[1]) +
+      ggplot2::coord_sf(crs = 4326, expand = FALSE) + ggplot2::labs(title = paste0(label, v), x = NULL, y = NULL) +
+      (if (exists("wm_theme_map", mode = "function")) wm_theme_map(12) else ggplot2::theme_classic(12))
+  })
+  p <- patchwork::wrap_plots(pl, ncol = 2) + patchwork::plot_annotation(caption = "Mean of the time steps; each map has its own scale.")
+  ggplot2::ggsave(file.path(out_d, "ecospace_driver_mean_maps.png"), p, width = 12, dpi = 150, bg = "white",
+                  height = 0.5 + ceiling(length(pl) / 2) * (0.6 + 5.2 * diff(terra::ext(mean_maps[[1]])[3:4]) / diff(terra::ext(mean_maps[[1]])[1:2])))   # map shape, no blank margin
 }, error = function(e) { try(dev.off(), silent = TRUE); .esp_msg("[05b] mean-map figure not drawn: ", conditionMessage(e)) })
 
 .mx <- index[, .(steps = .N, max_filled = max(filled_from_neighbours + filled_with_map_mean), any_map_mean = sum(filled_with_map_mean)), by = variable]

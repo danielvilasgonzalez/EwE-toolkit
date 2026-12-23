@@ -98,3 +98,63 @@ test_that("a diet whose %volume does not sum to 100 is flagged", {
   v <- dm_validate(rec)
   expect_true(all(grepl("volume of this diet sums to 30", v$flags)))
 })
+
+test_that("extraction contexts: v1 is the built-in text, comments are not sent, pages are filled in, the id follows the text", {
+  f1 <- file.path(REPO, "DietMiner", "context", "extraction_context_v1.md"); f2 <- file.path(REPO, "DietMiner", "context", "extraction_context_v2.md")
+  expect_identical(enc2utf8(dm_prompt("3-9 of 20", context = f1)), enc2utf8(dm_prompt("3-9 of 20")))
+  p2 <- dm_prompt("3-9 of 20", "Table 2 in Catalan", context = f2)
+  expect_false(grepl("<!--", p2, fixed = TRUE)); expect_false(grepl("{{pages}}", p2, fixed = TRUE))
+  expect_match(p2, "3-9 of 20", fixed = TRUE); expect_match(p2, "Table 2 in Catalan$")
+  tmp <- tempfile(fileext = ".md"); writeLines(c(readLines(f2, encoding = "UTF-8"), "One more rule."), tmp)
+  expect_false(identical(dm_context_read(f2)$id, dm_context_read(tmp)$id))
+  expect_equal(dm_context_read(NULL)$id, DM_PROMPT_VERSION)
+})
+
+test_that("the worked example of the contexts shares no species with the example answer key", {
+  skip_if_not_installed("readxl")
+  key <- as.data.table(readxl::read_excel(file.path(REPO, "DietMiner", "example", "example_answer_key.xlsx"), "answer_key"))
+  txt <- tolower(paste(vapply(dm_context_files(file.path(REPO, "DietMiner", "context")), function(f) paste(readLines(f, encoding = "UTF-8"), collapse = " "), ""), collapse = " "))
+  gen <- unique(tolower(sub("_.*$", "", c(key$Code_predator, key$Code_prey))))
+  gen <- gen[nchar(gen) == 4 & !gen %in% c("fish", "unid", "poly", "biva", "amph", "euph")]      # group codes are words, not species
+  hits <- gen[vapply(gen, function(g) grepl(paste0("\\b", g, "[a-z]*\\b"), txt), logical(1))]
+  expect_length(hits, 0)
+})
+
+test_that("contexts are scored on the answer key: recall, precision, and a reading is not paid twice", {
+  skip_if_not_installed("readxl")
+  key <- as.data.table(readxl::read_excel(file.path(REPO, "DietMiner", "example", "example_answer_key.xlsx"), "answer_key"))
+  calls <- 0
+  dm_extract <- function(pdf, engine, pages, chunk, model, key, url, context = NULL, ...) {   # stands in for the model: the key itself, half of it with the v1 context
+    calls <<- calls + 1
+    k <- copy(key0); if (identical(context$id, DM_PROMPT_VERSION) || grepl("v1", context$id)) k <- k[seq_len(nrow(k)) %% 2 == 0]
+    list(study = list(), records = k[, .(predator_code = Code_predator, prey_code = Code_prey, weight = WEIGHT, number = NUMBER, frequency = FREQUENCY)],
+         log = data.table(in_tokens = 100, out_tokens = 50, error = ""))
+  }
+  environment(dm_context_eval) <- environment()
+  key0 <- key; pdf <- file.path(REPO, "DietMiner", "example", "example_diet_paper.pdf"); cache <- tempfile()
+  ctx <- file.path(REPO, "DietMiner", "context", c("extraction_context_v1.md", "extraction_context_v2.md"))
+  r <- dm_context_eval(pdf, key, ctx, ref = NULL, model = "test", cache_dir = cache)
+  expect_equal(nrow(r), 2); expect_equal(r$recall[2], 1); expect_lt(r$recall[1], 1); expect_equal(r$precision[1], 1)
+  dm_context_eval(pdf, key, ctx, ref = NULL, model = "test", cache_dir = cache)
+  expect_equal(calls, 2)                                                       # the second comparison read the cache
+})
+
+test_that("AI screening: one decision per record, kept in order, with the context id; no key, no call", {
+  skip_if_not_installed("httr2")
+  ctx <- file.path(REPO, "DietMiner", "context", "screening", "screening_context_v1.md")
+  x <- data.table(title = c("Diet of hake in the Gulf of Lion", "Growth of hake"), year = 2026L, journal = "J", abstract = c("stomach contents ...", NA))
+  expect_error(dm_screen_ai(x, ctx, key = ""), "API key")
+  sent <- NULL
+  answer <- list(content = list(list(type = "tool_use", input = list(decisions = list(
+    list(id = 2L, decision = "exclude", reason = "growth only"), list(id = 1L, decision = "include", reason = "stomach contents", predator = "Merluccius merluccius"))))))
+  testthat::local_mocked_bindings(req_perform = function(req, ...) { sent <<- req$body$data
+    httr2::response(status_code = 200, headers = list(`content-type` = "application/json"), body = charToRaw(jsonlite::toJSON(answer, auto_unbox = TRUE))) }, .package = "httr2")
+  y <- dm_screen_ai(x, ctx, key = "test")
+  expect_equal(y$ai_decision, c("include", "exclude")); expect_equal(y$ai_predator[1], "Merluccius merluccius")
+  expect_match(y$ai_context[1], "^screening_context_v1@")
+  expect_false(grepl("<!--", sent$messages[[1]]$content, fixed = TRUE)); expect_match(sent$messages[[1]]$content, "[2] Growth of hake", fixed = TRUE)
+})
+
+test_that("the extraction picker does not offer the screening context", {
+  expect_false(any(grepl("screening", basename(dm_context_files(file.path(REPO, "DietMiner", "context"))))))
+})

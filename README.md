@@ -26,7 +26,7 @@ Ecospace simulations in space and time under different parameter configurations:
 
 <a href="DiagnosEwE/README.md"><img src="WMed-EwEbuilder/images/diagnosewe_logo.png" alt="DiagnosEwE" width="420"></a>
 
-Diagnostics of Ecopath, Ecosim and Ecospace models. Available now for Ecopath: flags for each group, PREBAL checks across trophic levels, ecotrophic efficiency and what drives it, and a report. Ecosim and Ecospace come next. [Read more: DiagnosEwE README](DiagnosEwE/README.md)
+Diagnostics of Ecopath, Ecosim and Ecospace models: Ecopath before balancing (flags for each group, PREBAL checks across trophic levels, ecotrophic efficiency and what drives it), the fit of Ecosim runs to the time series (skill, hold-out years, AIC) and of Ecospace runs to observed distributions, and a report. [Read more: DiagnosEwE README](DiagnosEwE/README.md)
 
 ## How they connect
 

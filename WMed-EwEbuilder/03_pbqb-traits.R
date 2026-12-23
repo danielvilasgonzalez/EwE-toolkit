@@ -302,7 +302,8 @@ if (exists("out_dir", envir = .GlobalEnv, inherits = FALSE) &&
 ## --- Run log (plain text, for sharing/debugging) ------------------------
 ## One log per script per day (YYYYMMDD_<script>_log.txt): a rerun on the
 ## same day overwrites it; the run start time is the first line.
-.run_log_path <- file.path(out_dir, paste0(format(Sys.Date(), "%Y%m%d"), "_03_pbqb-traits_log.txt"))
+.wm_logs <- function(o) { d <- file.path(o, "logs"); dir.create(d, showWarnings = FALSE, recursive = TRUE); d }   # logs/ of the output folder
+.run_log_path <- file.path(.wm_logs(out_dir), paste0(format(Sys.Date(), "%Y%m%d"), "_03_pbqb-traits_log.txt"))
 .run_log_con  <- file(.run_log_path, open = "wt")
 sink(.run_log_con, split = TRUE)  # stdout (cat/print): teed to console + file
 cat("Run started:", format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "\n")

@@ -15,9 +15,14 @@
 ##              P/Q of each group, groups well off the slopes
 ##   4 Balance  EE of each group, split into predation and catch, and who
 ##              eats the groups above 1
-##   5 Report   the tables and figures in one zip
-## Ecosim (fit, skill, holdout) and Ecospace (spatial fit, cross-validation)
-## come next.
+##   5 Ecosim   fit of a run to the time series: q, SS, skill (MEF,
+##              correlation, RI), hold-out years, AIC; observed vs predicted
+##   6 Ecospace where the biomass of a run is against observed distributions
+##              (maps or survey points): overlap, rank correlation, centre of
+##              gravity, residual maps
+##   7 Report   the tables and figures in one zip
+## Statistics: lib_ecosim_checks.R and lib_ecospace_checks.R (their headers
+## give the definitions and references).
 ##
 ## Rules: lib_ecopath_checks.R (CHECK_LIMITS), from Heymans et al. 2016,
 ## Ecological Modelling 331: 173-184, doi:10.1016/j.ecolmodel.2015.12.007.
@@ -30,9 +35,16 @@ suppressPackageStartupMessages({ library(shiny); library(data.table); library(gg
 source(file.path(.repo, "shared", "suite_style.R"))
 source(file.path(.repo, "shared", "figure_style.R"))
 source(file.path(.repo, "DiagnosEwE", "lib_ecopath_checks.R"))
+source(file.path(.repo, "DiagnosEwE", "lib_ecosim_checks.R"))
+source(file.path(.repo, "DiagnosEwE", "lib_ecospace_checks.R"))
 out_dir <- tryCatch({ source(file.path(.repo, "WMed-EwEbuilder", "wmed_paths.R")); wmed_set_paths(git_dir = .repo, quiet = TRUE); get("out_dir", envir = .GlobalEnv) },
                     error = function(e) NA_character_)
 .def_dir <- if (!is.na(out_dir) && dir.exists(file.path(out_dir, "ewe_import"))) file.path(out_dir, "ewe_import") else ""
+## the newest EcospaceRunner run with Ecosim output, and with Ecospace maps
+.newest <- function(pat) { if (is.na(out_dir)) return(""); f <- list.files(file.path(out_dir, "ewe_runs"), pat, recursive = TRUE, full.names = TRUE)
+  if (!length(f)) "" else dirname(f[which.max(file.mtime(f))]) }
+.def_sim <- .newest("^Biomass_annual\\.csv$")
+.def_asc <- .newest("^EcospaceMapBiomass-.*\\.asc$")
 .def_wb <- if (!is.na(out_dir) && file.exists(file.path(out_dir, "ecopath_ecosim_inputs.xlsx"))) file.path(out_dir, "ecopath_ecosim_inputs.xlsx") else ""
 
 .card <- function(title, ..., step = NULL, icon = NULL) suite_card(title, ..., step = step, icon = icon)
@@ -79,9 +91,42 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       .help("EE of each group with a biomass and a P/B; colour and shape: whether predation (from the diet matrix) or catch is the larger part. Above 1 (dashed line) the group cannot balance: lower predation on it (diet), its catch, or raise its biomass or P/B, whichever is least certain."),
       plotOutput("ee_plot", height = "auto")),
     .card("Who eats the groups with EE above 1", step = "4", icon = "\U0001f988", tableOutput("pred_tab"))),
-  bslib::nav_panel(suite_tab("5", "Report"), value = "5 Report",
-    .card("Report", step = "5", icon = "\U0001f4e6",
-      .help("All tables (csv: ';' columns, ',' decimals) and figures (png) of this check, with a README giving the model, the date and the rules used."),
+  bslib::nav_panel(suite_tab("5", "Ecosim"), value = "5 Ecosim",
+    bslib::layout_columns(col_widths = c(6, 6),
+      .card("Run and observations", step = "5", icon = "\U0001f4c8",
+        .help("The Ecosim output of a run (folder with Biomass_annual.csv and Catch_annual.csv, as EwE and EcospaceRunner write them) and the time series it should reproduce (an EwE time-series csv, or the WMed-EwEbuilder workbook, sheet Ecosim_ts). Series are matched to groups by their Target number."),
+        textInput("sim_dir", "Ecosim output folder", value = .def_sim, width = "100%"),
+        textInput("sim_obs", "Observed time series (.csv or workbook .xlsx)", value = .def_wb, width = "100%"),
+        fluidRow(column(6, numericInput("sim_hold", "Hold out the years from (empty = none)", value = NA, step = 1, width = "100%")),
+                 column(6, numericInput("sim_k", "Parameters estimated (for AIC)", value = 0, min = 0, step = 1, width = "100%"))),
+        actionButton("sim_go", "Compare", class = "btn-primary btn-sm")),
+      .card("Summary", step = "5", icon = "\U0001f50e", uiOutput("sim_summary"))),
+    .card("Fit of each series", step = "5", icon = "\U0001f9fe",
+      .help("q: scaling of the prediction (fitted for relative series, 1 for absolute series and catches). SS: sum of squared log residuals (EwE's measure); wSS = weight x SS. MEF: modelling efficiency (1 perfect, 0 = as good as the mean of the observations, below 0 worse). r_log: correlation in log. RI: average factor between observed and predicted. bias: mean log residual (> 0 model too low). Skill: good MEF >= 0.5, fair 0-0.5, poor < 0. With hold-out years, *_holdout are those years predicted with the q of the years before."),
+      DT::DTOutput("sim_table")),
+    .card("Observed and predicted", step = "5", icon = "\U0001f4c9",
+      .help("Points: observations; line: the run (times q). Shaded: hold-out years. Series sorted by weighted SS, worst first; pick others below."),
+      selectizeInput("sim_pick", NULL, choices = NULL, multiple = TRUE, width = "100%"),
+      plotOutput("sim_plot", height = "auto"))),
+  bslib::nav_panel(suite_tab("6", "Ecospace"), value = "6 Ecospace",
+    bslib::layout_columns(col_widths = c(6, 6),
+      .card("Run and observed distributions", step = "6", icon = "\U0001f5fa\ufe0f",
+        .help("The biomass maps of an Ecospace run (folder with EcospaceMapBiomass-<group>-<step>.asc) and where the groups are observed: a folder of .asc maps on the run's grid named by group, or a csv of points with columns lon, lat, group, value (survey densities: averaged by cell). Groups are matched by name; only the pattern is compared, not the totals."),
+        textInput("esp_dir", "Ecospace maps folder", value = .def_asc, width = "100%"),
+        textInput("esp_obs", "Observed (folder of .asc or .csv of points)", value = "", width = "100%"),
+        numericInput("esp_last", "Average the maps of the last ... time steps (months)", value = 12, min = 1, step = 1, width = "60%"),
+        actionButton("esp_go", "Compare", class = "btn-primary btn-sm")),
+      .card("Summary", step = "6", icon = "\U0001f50e", uiOutput("esp_summary"))),
+    .card("Fit of each group", step = "6", icon = "\U0001f9fe",
+      .help("D: Schoener's overlap of the two distributions (1 same, 0 none). rho: rank correlation of the cells. MEF: modelling efficiency of the cell shares. cog_km: distance between the centres of gravity. top_hit: share of the observed hotspot cells (top 10%) that the run also puts in its top 10%."),
+      DT::DTOutput("esp_table")),
+    .card("Maps", step = "6", icon = "\U0001f30d",
+      selectInput("esp_pick", NULL, choices = NULL, width = "300px"),
+      .help("Share of the group's biomass in each cell: observed, predicted, and predicted minus observed (red: the run puts too much there)."),
+      plotOutput("esp_plot", height = "auto"))),
+  bslib::nav_panel(suite_tab("7", "Report"), value = "7 Report",
+    .card("Report", step = "7", icon = "\U0001f4e6",
+      .help("All tables (csv: ';' columns, ',' decimals) and figures (png) of the checks run in this session (Ecopath, Ecosim, Ecospace), with a README giving the inputs, the date and the rules used."),
       downloadButton("dl", "Download the report (.zip)", class = "btn-primary btn-sm")))
 )))
 
@@ -190,18 +235,131 @@ server <- function(input, output, session) {
   output$ee_plot <- renderPlot(.ee_fig(), res = 110, height = function() { ch <- rv$ch; if (is.null(ch)) 300 else 160 + 19 * sum(is.finite(ch$EE)) })
   output$pred_tab <- renderTable({ ch <- rv$ch; req(ch); p <- ch[!is.na(main_predators)][order(-EE)]
     if (!nrow(p)) return(NULL); p[, .(Group = name, EE = vapply(EE, function(v) format(signif(v, 3), drop0trailing = TRUE), ""), `Main predators (share of predation)` = main_predators)] })
-  output$dl <- downloadHandler(function() paste0("DiagnosEwE_ecopath_", format(Sys.time(), "%Y%m%d"), ".zip"), function(file) {
-    req(rv$ch); d <- file.path(tempdir(), paste0("dg_", as.integer(Sys.time()))); dir.create(d)
+  ## ---- Ecosim ---------------------------------------------------------------
+  sv <- reactiveValues(obs = NULL, pred = NULL, fit = NULL, aic = NULL, err = NULL, hold = NULL)
+  observeEvent(input$sim_go, {
+    sv$err <- NULL
+    r <- tryCatch({
+      o <- ecosim_read_obs(trimws(input$sim_obs)); p <- ecosim_read_pred(trimws(input$sim_dir))
+      h <- if (is.finite(input$sim_hold)) as.integer(input$sim_hold) else NULL
+      f <- ecosim_fit(o, p, holdout_from = h); list(o = o, p = p, f = f, h = h)
+    }, error = function(e) { sv$err <- conditionMessage(e); NULL })
+    if (is.null(r)) return()
+    sv$obs <- r$o; sv$pred <- r$p; sv$fit <- r$f; sv$hold <- r$h
+    sv$aic <- if (isTRUE(input$sim_k > 0)) ecosim_aic(r$f, input$sim_k) else NULL
+    fitted <- r$f[n >= 2][order(-wSS)]
+    updateSelectizeInput(session, "sim_pick", choices = stats::setNames(fitted$series, fitted$name), selected = utils::head(fitted$series, 12))
+  })
+  output$sim_summary <- renderUI({
+    if (!is.null(sv$err)) return(tags$div(class = "text-danger", sv$err))
+    f <- sv$fit; if (is.null(f)) return(.help("Choose the run and the observations and press Compare."))
+    ff <- f[n >= 2]; box <- function(n, lab, col = "#7a3e0c") tags$div(class = "dg-box", tags$span(class = "dg-num", style = paste0("color:", col), n), " ", lab)
+    tagList(
+      box(nrow(ff), sprintf("series compared (%d observations); %d not fitted: drivers or no match", sum(ff$n), nrow(f) - nrow(ff))),
+      box(sum(ff$skill == "good"), "with good skill (MEF \u2265 0.5)", "#009E73"),
+      box(sum(ff$skill == "fair"), "fair (MEF 0\u20130.5)", SEV_COL[["warn"]]),
+      box(sum(ff$skill == "poor"), "poor (MEF < 0: worse than the mean of the observations)", SEV_COL[["error"]]),
+      box(sprintf("%.3g", sum(ff$wSS)), "weighted SS"),
+      if (!is.null(sv$aic)) box(sprintf("%.1f", sv$aic$AICc), sprintf("AICc (AIC %.1f, k = %d)", sv$aic$AIC, sv$aic$k)) else .help("Give the number of parameters estimated (vulnerabilities searched + anomaly spline points) to get AIC and AICc."))
+  })
+  output$sim_table <- DT::renderDT({
+    f <- sv$fit; req(f)
+    keep <- intersect(c("name", "kind", "group", "weight", "n", "years", "q", "SS", "wSS", "r_log", "MEF", "RMSE", "RI", "bias", "skill",
+                        "n_fit", "MEF_fit", "n_holdout", "MEF_holdout", "RMSE_holdout", "bias_holdout", "note"), names(f))
+    f <- f[order(-fifelse(is.finite(wSS), wSS, -Inf)), keep, with = FALSE]
+    DT::datatable(f, rownames = FALSE, class = "compact hover", options = list(pageLength = 25, dom = "ftip", scrollX = TRUE)) |>
+      DT::formatSignif(intersect(c("q", "SS", "wSS", "r_log", "MEF", "RMSE", "RI", "bias", "MEF_fit", "MEF_holdout", "RMSE_holdout", "bias_holdout"), keep), 3) |>
+      DT::formatStyle("skill", target = "row", backgroundColor = DT::styleEqual(c("poor", "fair"), c("#fbd5d2", "#ffefc7")))
+  })
+  .sim_fig <- function(pick = input$sim_pick) {
+    req(sv$fit, length(pick)); d <- ecosim_fit_table(sv$obs, sv$pred, sv$fit)[series %in% pick]
+    d[, lab := factor(paste0(name, "  (", skill, ")"), levels = unique(paste0(name, "  (", skill, ")"))[order(match(unique(series), pick))])]
+    p <- ggplot(d, aes(year))
+    if (!is.null(sv$hold)) p <- p + annotate("rect", xmin = sv$hold - 0.5, xmax = Inf, ymin = -Inf, ymax = Inf, fill = "grey92")
+    p + geom_line(aes(y = predicted), colour = "#0072B2", linewidth = 0.8, na.rm = TRUE) +
+      geom_point(aes(y = observed), colour = "black", size = 1.6, na.rm = TRUE) +
+      facet_wrap(~lab, scales = "free_y", ncol = 3) + labs(x = NULL, y = NULL, title = "Observed (points) and predicted (line, times q)") +
+      wm_theme(base_size = 12, grid = "y") + theme(strip.text = element_text(hjust = 0))
+  }
+  output$sim_plot <- renderPlot(.sim_fig(), res = 110, height = function() 120 + 230 * ceiling(max(1, length(input$sim_pick)) / 3))
+
+  ## ---- Ecospace -------------------------------------------------------------
+  ev <- reactiveValues(pred = NULL, obs = NULL, fit = NULL, err = NULL)
+  observeEvent(input$esp_go, {
+    ev$err <- NULL
+    r <- tryCatch({
+      p <- ecospace_read_pred(trimws(input$esp_dir), n_last = max(1, input$esp_last))
+      o <- ecospace_read_obs(trimws(input$esp_obs), p[[1]]); list(p = p, o = o, f = ecospace_fit(p, o))
+    }, error = function(e) { ev$err <- conditionMessage(e); NULL })
+    if (is.null(r)) return()
+    ev$pred <- r$p; ev$obs <- r$o; ev$fit <- r$f
+    g <- r$f[n_cells >= 5][order(D)]$group
+    updateSelectInput(session, "esp_pick", choices = g, selected = g[1])
+  })
+  output$esp_summary <- renderUI({
+    if (!is.null(ev$err)) return(tags$div(class = "text-danger", ev$err))
+    f <- ev$fit; if (is.null(f)) return(.help("Choose the run's maps and the observed distributions and press Compare."))
+    ff <- f[n_cells >= 5]; box <- function(n, lab, col = "#7a3e0c") tags$div(class = "dg-box", tags$span(class = "dg-num", style = paste0("color:", col), n), " ", lab)
+    tagList(box(nrow(ff), sprintf("groups compared (of %d in the run, %d observed)", length(ev$pred), length(ev$obs))),
+            box(sprintf("%.2f", stats::median(ff$D)), "median overlap D (1 = same distribution)"),
+            box(sum(ff$D < 0.5), "groups with D below 0.5", SEV_COL[["error"]]),
+            .help(sprintf("Maps averaged over time steps %s.", paste(range(attr(ev$pred, "steps")), collapse = "-"))))
+  })
+  output$esp_table <- DT::renderDT({ f <- ev$fit; req(f)
+    DT::datatable(f[order(D)], rownames = FALSE, class = "compact hover", options = list(pageLength = 25, dom = "ftip")) |>
+      DT::formatSignif(intersect(c("rho", "D", "MEF", "cog_km", "top_hit"), names(f)), 3) })
+  .esp_fig <- function(g = input$esp_pick) {
+    req(ev$fit, g); key <- function(x) gsub("[^a-z0-9]", "", tolower(x))
+    p <- ev$pred[[g]]; o <- ev$obs[[names(ev$obs)[key(names(ev$obs)) == key(g)][1]]]
+    sh <- function(r) { v <- terra::values(r, mat = FALSE); v / sum(v, na.rm = TRUE) }
+    i <- is.finite(terra::values(p, mat = FALSE)) & is.finite(terra::values(o, mat = FALSE)); xy <- terra::xyFromCell(p, which(i))
+    d <- rbind(data.table(x = xy[, 1], y = xy[, 2], v = sh(o)[i] / sum(sh(o)[i]), panel = "Observed"),
+               data.table(x = xy[, 1], y = xy[, 2], v = sh(p)[i] / sum(sh(p)[i]), panel = "Predicted"))
+    res <- data.table(x = xy[, 1], y = xy[, 2], v = d[panel == "Predicted", v] - d[panel == "Observed", v])
+    lim <- max(abs(res$v)); ar <- diff(range(xy[, 2])) / max(diff(range(xy[, 1])), 1e-9)
+    m1 <- ggplot(d, aes(x, y, fill = v)) + geom_raster() + facet_wrap(~panel) + coord_equal(expand = FALSE) +
+      scale_fill_viridis_c(name = "Share of\nbiomass") + labs(x = NULL, y = NULL, title = g) + wm_theme_map(12)
+    m2 <- ggplot(res, aes(x, y, fill = v)) + geom_raster() + coord_equal(expand = FALSE) +
+      scale_fill_gradientn(colours = grDevices::hcl.colors(101, "Blue-Red 3"), limits = c(-lim, lim), name = "Predicted -\nobserved") +
+      labs(x = NULL, y = NULL, title = "Residual") + wm_theme_map(12)
+    patchwork::wrap_plots(m1, m2, widths = c(2, 1))
+  }
+  output$esp_plot <- renderPlot(.esp_fig(), res = 110, height = function() { p <- ev$pred; if (is.null(p)) 300 else {
+    r <- p[[1]]; max(320, 1000 / 3 * terra::nrow(r) / terra::ncol(r) + 140) } })
+
+  ## ---- Report: the checks run in this session --------------------------------
+  output$dl <- downloadHandler(function() paste0("DiagnosEwE_", format(Sys.time(), "%Y%m%d"), ".zip"), function(file) {
+    validate(need(!is.null(rv$ch) || !is.null(sv$fit) || !is.null(ev$fit), "Run at least one check first."))
+    d <- file.path(tempdir(), paste0("dg_", as.integer(Sys.time()))); dir.create(d)
     w <- function(x, f) fwrite(x, file.path(d, f), sep = ";", dec = ",")
-    w(rv$ch, "groups_checks.csv"); w(rv$pb$summary, "prebal_slopes.csv"); w(rv$pb$span, "prebal_span.csv"); w(rv$pb$off_slope, "prebal_off_slope.csv")
-    for (v in c("B", "PB", "QB")) wm_save(file.path(d, paste0("prebal_", v, ".png")), .prebal_fig(v), width = 183, height = 120, units = "mm")
-    wm_save(file.path(d, "pq_by_group.png"), .pq_fig(), width = 183, height = 230, units = "mm")
-    wm_save(file.path(d, "ee_by_group.png"), .ee_fig(), width = 183, height = 240, units = "mm")
-    writeLines(c("DiagnosEwE - Ecopath diagnostics", paste("Model:", rv$x$source), paste("Date:", format(Sys.time(), "%Y-%m-%d %H:%M")),
-                 "Rules: DiagnosEwE/lib_ecopath_checks.R (CHECK_LIMITS), from Heymans et al. 2016, Ecological Modelling 331: 173-184, doi:10.1016/j.ecolmodel.2015.12.007,",
-                 "which summarises the PREBAL diagnostics of Link 2010, Ecological Modelling, doi:10.1016/j.ecolmodel.2010.03.012.",
-                 "Own choices: mammals and birds keep their low P/Q without a warning; groups off a PREBAL slope = standardised residual beyond 2.",
-                 "Nothing in the model was changed."), file.path(d, "README.txt"))
+    txt <- c("DiagnosEwE - diagnostics of an EwE model", paste("Date:", format(Sys.time(), "%Y-%m-%d %H:%M")), "")
+    if (!is.null(rv$ch)) {
+      w(rv$ch, "ecopath_groups_checks.csv"); w(rv$pb$summary, "ecopath_prebal_slopes.csv"); w(rv$pb$span, "ecopath_prebal_span.csv"); w(rv$pb$off_slope, "ecopath_prebal_off_slope.csv")
+      for (v in c("B", "PB", "QB")) wm_save(file.path(d, paste0("ecopath_prebal_", v, ".png")), .prebal_fig(v), width = 183, height = 120, units = "mm")
+      wm_save(file.path(d, "ecopath_pq_by_group.png"), .pq_fig(), width = 183, height = 230, units = "mm")
+      wm_save(file.path(d, "ecopath_ee_by_group.png"), .ee_fig(), width = 183, height = 240, units = "mm")
+      txt <- c(txt, paste("Ecopath model:", rv$x$source),
+               "Rules: DiagnosEwE/lib_ecopath_checks.R (CHECK_LIMITS), from Heymans et al. 2016, Ecological Modelling 331: 173-184, doi:10.1016/j.ecolmodel.2015.12.007,",
+               "which summarises the PREBAL diagnostics of Link 2010, Ecological Modelling, doi:10.1016/j.ecolmodel.2010.03.012.",
+               "Own choices: mammals and birds keep their low P/Q without a warning; groups off a PREBAL slope = standardised residual beyond 2.", "")
+    }
+    if (!is.null(sv$fit)) {
+      w(sv$fit, "ecosim_fit_by_series.csv"); if (!is.null(sv$aic)) w(sv$aic, "ecosim_aic.csv")
+      w(ecosim_fit_table(sv$obs, sv$pred, sv$fit), "ecosim_observed_predicted.csv")
+      pk <- sv$fit[n >= 2][order(-wSS)]$series
+      wm_save(file.path(d, "ecosim_fit_worst12.png"), .sim_fig(utils::head(pk, 12)), width = 183, height = 30 + 52 * ceiling(min(12, length(pk)) / 3), units = "mm")
+      txt <- c(txt, paste("Ecosim run:", input$sim_dir), paste("Observed series:", input$sim_obs),
+               if (!is.null(sv$hold)) paste("Hold-out years from", sv$hold), "Statistics: DiagnosEwE/lib_ecosim_checks.R (definitions and references in its header).", "")
+    }
+    if (!is.null(ev$fit)) {
+      w(ev$fit, "ecospace_fit_by_group.csv")
+      for (g in utils::head(ev$fit[n_cells >= 5][order(D)]$group, 6))
+        wm_save(file.path(d, paste0("ecospace_maps_", gsub("[^A-Za-z0-9]+", "_", g), ".png")), .esp_fig(g), width = 183, height = 90, units = "mm")
+      txt <- c(txt, paste("Ecospace maps:", input$esp_dir), paste("Observed distributions:", input$esp_obs),
+               sprintf("Maps averaged over time steps %s.", paste(range(attr(ev$pred, "steps")), collapse = "-")),
+               "Statistics: DiagnosEwE/lib_ecospace_checks.R (definitions and references in its header).", "")
+    }
+    writeLines(c(txt, "Nothing in the model was changed."), file.path(d, "README.txt"))
     old <- setwd(d); on.exit(setwd(old))
     if (requireNamespace("zip", quietly = TRUE)) zip::zip(file, list.files(".")) else utils::zip(file, list.files("."), flags = "-q")
   })

@@ -178,7 +178,8 @@ asc_dir   <- file.path(env_dir, "ecospace_asc")
 diag_dir  <- file.path(env_dir, "diagnostics")
 for (d in c(env_dir, cache_dir, nc_dir, asc_dir, diag_dir)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
 
-.env_log <- file.path(out_dir, paste0(format(Sys.Date(), "%Y%m%d"), "_05_environment_log.txt"))
+.wm_logs <- function(o) { d <- file.path(o, "logs"); dir.create(d, showWarnings = FALSE, recursive = TRUE); d }   # logs/ of the output folder
+.env_log <- file.path(.wm_logs(out_dir), paste0(format(Sys.Date(), "%Y%m%d"), "_05_environment_log.txt"))
 .env_msg <- function(...) {
   txt <- paste0(...)
   message(txt)

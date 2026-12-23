@@ -260,7 +260,25 @@ dm_schema <- function() {
                                         required = list("predator_as_written", "prey_as_written", "confidence")))))
 }
 
-dm_prompt <- function(pages_label = "", extra = "") {
+## --- Extraction context ----------------------------------------------------
+## The instructions sent with the pages: a context file (DietMiner/context/,
+## or your own copies), so they can be edited, versioned and compared on an
+## answer key. HTML comments in the file are not sent; {{pages}} becomes the
+## pages read. Without a file, the built-in v1 text below (dm_prompt_v1).
+dm_context_read <- function(file) {
+  if (is.null(file) || !nzchar(file) || !file.exists(file)) return(list(text = NULL, id = DM_PROMPT_VERSION, file = NA_character_))
+  raw <- paste(readLines(file, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  txt <- trimws(gsub("(?s)<!--.*?-->", "", raw, perl = TRUE))
+  list(text = txt, id = paste0(sub("\\.[^.]*$", "", basename(file)), "@", substr(digest_md5(txt), 1, 8)), file = file)
+}
+digest_md5 <- function(x) { f <- tempfile(); writeLines(x, f, useBytes = TRUE); on.exit(unlink(f)); unname(tools::md5sum(f)) }
+dm_context_files <- function(dirs) { f <- unlist(lapply(dirs[dir.exists(dirs)], list.files, pattern = "\\.md$", full.names = TRUE)); f[order(basename(f))] }
+dm_prompt <- function(pages_label = "", extra = "", context = NULL) {
+  ctx <- if (is.list(context)) context else dm_context_read(context)
+  body <- if (is.null(ctx$text)) dm_prompt_v1(pages_label) else gsub("{{pages}}", pages_label, ctx$text, fixed = TRUE)
+  paste0(body, if (nzchar(extra)) paste0("\n", extra) else "")
+}
+dm_prompt_v1 <- function(pages_label = "", extra = "") {
   paste0(
 "You extract diet data of marine predators from a scientific source (paper, report, thesis, grey literature) for a trophic database of the Mediterranean Sea. ",
 "The source may be old, scanned, and in any language (Spanish, Catalan, Italian, French, Greek, Croatian, Turkish, Arabic, Portuguese, German, English...).\n\n",
@@ -362,15 +380,16 @@ dm_ollama_models <- function(url = "http://localhost:11434") {
   rbindlist(lapply(recs, function(r) as.data.table(lapply(r, function(v) if (is.null(v)) NA else if (is.list(v)) paste(unlist(v), collapse = ";") else v))), fill = TRUE)
 }
 dm_extract <- function(pdf, engine = c("claude", "ollama"), pages = NULL, chunk = 8, model = NULL, key = Sys.getenv("ANTHROPIC_API_KEY"),
-                       url = "http://localhost:11434", images = "auto", save_dir = NULL, progress = NULL, extra = "") {
+                       url = "http://localhost:11434", images = "auto", save_dir = NULL, progress = NULL, extra = "", context = NULL) {
   engine <- match.arg(engine)
+  ctx <- dm_context_read(context)                                  # the instructions used (file and version) go to the log
   n <- dm_pages(pdf); pg <- if (is.null(pages)) seq_len(n) else pages
   tx <- dm_page_text(pdf)
   ch <- dm_chunks(pg, chunk); studies <- list(); recs <- list(); log <- list()
   for (k in seq_along(ch)) {
     p <- ch[[k]]; lab <- if (length(p) > 1) sprintf("%d-%d of %d", min(p), max(p), n) else sprintf("%d of %d", p, n)
     if (is.function(progress)) progress(k / length(ch), sprintf("pages %s", lab))
-    pr <- dm_prompt(paste0(lab, "; page numbers in the records are those of the whole file, so the first page given here is page ", min(p)), extra)
+    pr <- dm_prompt(paste0(lab, "; page numbers in the records are those of the whole file, so the first page given here is page ", min(p)), extra, ctx)
     t0 <- Sys.time()
     res <- tryCatch(if (engine == "claude") dm_call_claude(pdf, p, pr, model %||% DM_CLAUDE_MODELS[1], key)
                     else dm_call_ollama(pdf, p, pr, model, url, images, text = tx),
@@ -379,7 +398,7 @@ dm_extract <- function(pdf, engine = c("claude", "ollama"), pages = NULL, chunk 
                            error = res$error %||% "", cut = identical(res$stop, "max_tokens") || identical(res$stop, "cut"),
                            in_tokens = res$usage$input_tokens %||% NA, out_tokens = res$usage$output_tokens %||% NA,
                            n_records = length(res$json$records %||% list()), seconds = round(as.numeric(difftime(Sys.time(), t0, units = "secs"))),
-                           time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"), prompt = DM_PROMPT_VERSION)
+                           time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"), prompt = ctx$id)
     if (!is.null(save_dir)) { dir.create(file.path(save_dir, "raw"), recursive = TRUE, showWarnings = FALSE)
       jsonlite::write_json(list(pages = p, engine = engine, result = res$json %||% NULL, error = res$error %||% NULL),
                            file.path(save_dir, "raw", sprintf("%s_chunk%02d.json", format(Sys.time(), "%Y%m%d%H%M%S"), k)), auto_unbox = TRUE, null = "null", pretty = TRUE) }
@@ -847,6 +866,38 @@ dm_merge_results <- function(res, predators = character(0), known_dois = charact
   setorder(x, -score, -year)
   x[, key := NULL][]
 }
+## AI screening of search results: title and abstract of each record go to
+## Claude with a screening context (DietMiner/context/screening_context_*.md);
+## the answer comes back through a tool schema, one decision per record
+dm_screen_ai <- function(x, context, key = Sys.getenv("ANTHROPIC_API_KEY"), model = "claude-haiku-5-5", batch = 25, progress = NULL) {
+  if (!nzchar(key)) stop("No Claude API key: set ANTHROPIC_API_KEY.")
+  ctx <- dm_context_read(context)
+  schema <- list(type = "object", required = list("decisions"), properties = list(decisions = list(type = "array", items = list(type = "object",
+    required = list("id", "decision", "reason"), properties = list(id = list(type = "integer"), decision = list(type = "string", enum = list("include", "maybe", "exclude")),
+      reason = list(type = "string"), predator = list(type = "string"), area = list(type = "string"), method = list(type = "string"))))))
+  ids <- seq_len(nrow(x)); out <- list()
+  for (b in split(ids, ceiling(ids / batch))) {
+    recs <- paste(sprintf("[%d] %s (%s, %s)\n%s", b, x$title[b], x$year[b], x$journal[b] %||% "", ifelse(is.na(x$abstract[b]), "(no abstract)", substr(x$abstract[b], 1, 2500))), collapse = "\n\n")
+    body <- list(model = model, max_tokens = 8000, temperature = 0,
+                 tools = list(list(name = "screen_records", description = "Record one screening decision per record.", input_schema = schema)),
+                 tool_choice = list(type = "tool", name = "screen_records"),
+                 messages = list(list(role = "user", content = paste0(ctx$text, "\n\nRECORDS\n\n", recs))))
+    r <- httr2::request("https://api.anthropic.com/v1/messages") |>
+      httr2::req_headers(`x-api-key` = key, `anthropic-version` = "2023-06-01", `content-type` = "application/json") |>
+      httr2::req_body_json(body, auto_unbox = TRUE) |> httr2::req_timeout(600) |> httr2::req_error(is_error = function(r) FALSE) |>
+      httr2::req_retry(max_tries = 3, is_transient = function(r) httr2::resp_status(r) %in% c(429, 500, 502, 503, 529)) |> httr2::req_perform()
+    j <- httr2::resp_body_json(r, simplifyVector = FALSE)
+    if (httr2::resp_status(r) >= 400) stop("Claude API ", httr2::resp_status(r), ": ", j$error$message %||% "error")
+    tu <- Filter(function(k) identical(k$type, "tool_use"), j$content)
+    if (length(tu)) out[[length(out) + 1]] <- rbindlist(lapply(tu[[1]]$input$decisions, function(d) as.data.table(lapply(d, function(v) v %||% NA))), fill = TRUE)
+    if (is.function(progress)) progress(max(b) / nrow(x))
+  }
+  d <- rbindlist(out, fill = TRUE); if (!nrow(d)) d <- data.table(id = integer(0))
+  for (k in c("decision", "reason", "predator", "area", "method")) if (!k %in% names(d)) d[, (k) := NA_character_]
+  d <- unique(d, by = "id")
+  y <- copy(x)[, id := .I][d, on = "id", `:=`(ai_decision = i.decision, ai_reason = i.reason, ai_predator = i.predator, ai_area = i.area, ai_method = i.method)]
+  y[, `:=`(id = NULL, ai_context = ctx$id, ai_model = model)][]
+}
 ## Titles of the references already in the database (template Reference_list)
 dm_known_references <- function(template_path) {
   if (dir.exists(template_path) || grepl("\\.(accdb|mdb)$", template_path, ignore.case = TRUE))
@@ -931,4 +982,43 @@ dm_benchmark <- function(mine, key) {
     if (nrow(extra)) extra[, .(match = "extra (not in key)", Code_predator, Code_prey, metric = NA_character_, key_value = NA_real_,
               dietminer_value = ev, diff = NA_real_, dietminer_prey = Code_prey)], fill = TRUE)
   list(summary = summary, detail = detail)
+}
+
+
+## =================================================================
+## Comparing extraction contexts on an answer key
+## =================================================================
+## Each context file is used to read the same source (pages, engine, model);
+## the records are coded with the reference tables loaded (ref) and compared
+## with the answer key (dm_benchmark). Extractions are kept in cache_dir by
+## the context's text, the PDF, the pages and the model, so a context is
+## paid for once. One row per context: recall = key records found (same
+## codes or prey genus) / key records; precision = records read that are in
+## the key / records read; values within 5 points; tokens used.
+dm_context_eval <- function(pdf, key, contexts, ref = NULL, engine = "claude", model = NULL, api_key = Sys.getenv("ANTHROPIC_API_KEY"),
+                            url = "http://localhost:11434", pages = NULL, chunk = 8, cache_dir = tempdir(), progress = NULL) {
+  dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
+  pdf_id <- substr(unname(tools::md5sum(pdf)), 1, 10)
+  rows <- lapply(seq_along(contexts), function(i) {
+    ctx <- dm_context_read(contexts[i])
+    cf <- file.path(cache_dir, paste0(gsub("[^A-Za-z0-9@_-]", "_", ctx$id), "_", pdf_id, "_", gsub("[^A-Za-z0-9._-]", "_", model %||% engine),
+                                      "_", paste(range(pages %||% 0), collapse = "-"), ".rds"))
+    if (is.function(progress)) progress(i / length(contexts), ctx$id)
+    res <- if (file.exists(cf)) readRDS(cf) else { r <- dm_extract(pdf, engine, pages, chunk, model, api_key, url, context = ctx); saveRDS(r, cf); r }
+    rec <- res$records
+    if (!nrow(rec)) return(data.table(context = ctx$id, records_read = 0L, note = paste(unique(res$log$error), collapse = "; ")))
+    rec <- if (!is.null(ref)) dm_codes(rec, ref) else { for (k in c("prey_code", "predator_code")) if (!k %in% names(rec)) set(rec, j = k, value = NA_character_); rec }
+    if ("is_subtotal" %in% names(rec)) rec <- rec[!is_subtotal %in% TRUE]
+    b <- dm_benchmark(dm_data_entry(rec, res$study), key)$summary
+    v <- function(m) b$value[trimws(b$measure) == m]
+    nk <- as.numeric(v("Records in the answer key")); nr <- as.numeric(v("Records read by DietMiner"))
+    data.table(context = ctx$id, records_read = nr, key_records = nk,
+               found = as.numeric(v("found (same codes)")), found_genus = as.numeric(v("found (prey genus only)")), missed = as.numeric(v("missed")),
+               extra = as.numeric(v("not in the key (extra)")),
+               recall = (as.numeric(v("found (same codes)")) + as.numeric(v("found (prey genus only)"))) / nk,
+               precision = if (nr > 0) as.numeric(v("in the answer key")) / nr else NA_real_,
+               values_within_5 = v("within 5 points"), median_diff = v("median difference (points)"),
+               in_tokens = sum(res$log$in_tokens, na.rm = TRUE), out_tokens = sum(res$log$out_tokens, na.rm = TRUE), note = "")
+  })
+  rbindlist(rows, fill = TRUE)
 }

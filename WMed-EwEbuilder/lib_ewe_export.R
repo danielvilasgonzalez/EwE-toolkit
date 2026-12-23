@@ -171,6 +171,16 @@ ewe_tables <- function(wb_path, dec = ",", fleet_cost_file = NULL) {
   g <- function(tab, col) if (!is.null(tab) && col %in% names(tab)) suppressWarnings(as.numeric(tab[[col]][match(fg$FG_num, tab$FG_num)])) else rep(NA_real_, nrow(fg))
   B <- g(bb, "Biomass"); EE <- g(bb, "EE_input"); PB <- g(pq, "PB_FG"); QB <- g(pq, "QB_FG")
   type <- .ewe_type(fg$FG_name, QB)
+  ## Unassimilated consumption: the value 03 wrote (pbqb-traits/ecopath_ready_PB_QB.csv: 0.4
+  ## for herbivores), else 0.2; zooplankton 0.4 (Heymans et al. 2016, doi:10.1016/j.ecolmodel.2015.12.007)
+  U <- rep(0.2, nrow(fg))
+  uf <- file.path(dirname(wb_path), "pbqb-traits", "ecopath_ready_PB_QB.csv")
+  if (file.exists(uf)) {
+    u <- tryCatch(utils::read.csv(uf, sep = ";", check.names = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM"), error = function(e) NULL)
+    uc <- if (!is.null(u)) grep("^Unassim", names(u), value = TRUE)[1] else NA
+    if (!is.na(uc)) { v <- suppressWarnings(as.numeric(sub(",", ".", u[[uc]][match(fg$FG_name, u[["Group name"]])], fixed = TRUE))); U <- ifelse(is.finite(v), v, U) }
+  }
+  U[grepl("zooplankton|jellyfish|suprabenth", fg$FG_name, ignore.case = TRUE)] <- 0.4
   st <- ewe_stanza_groups(fg)
   n <- nrow(fg); blank <- rep("", n)
   ## multi-stanza FGs: Total mortality = Z of the stanza, P/B left blank
@@ -201,7 +211,7 @@ ewe_tables <- function(wb_path, dec = ",", fleet_cost_file = NULL) {
     `Consumption / biomass (/year)` = .ewe_num(ifelse(cons, QB, NA), dec),
     `Ecotrophic Efficiency` = .ewe_num(ifelse(type == "detritus", NA, EE), dec),
     `Other mortality` = blank, `Production / consumption` = blank,
-    `Unassim. consumption` = ifelse(cons, .ewe_fix(rep(0.2, n), 3, dec), ""),
+    `Unassim. consumption` = ifelse(cons, .ewe_fix(U, 3, dec), ""),
     `Detritus import (t/km^2/year)` = ifelse(type == "detritus", .ewe_fix(rep(0, n), 3, dec), ""),
     check.names = FALSE, stringsAsFactors = FALSE)
   names(bi)[1] <- ""
@@ -244,7 +254,7 @@ ewe_tables <- function(wb_path, dec = ",", fleet_cost_file = NULL) {
     t$Total <- ifelse(tot > 0, .ewe_num(tot, dec), .ewe_fix(0, 3, dec))
     t <- with_stanza(t)
     cs <- c(colSums(M, na.rm = TRUE), sum(M, na.rm = TRUE))
-    s <- c(as.character(n + 2), "Sum", ifelse(cs > 0, .ewe_num(cs, dec), .ewe_fix(0, 3, dec)))
+    s <- c("", "Sum", ifelse(cs > 0, .ewe_num(cs, dec), .ewe_fix(0, 3, dec)))   # no group number, as in EwE's export
     t <- rbind(t, setNames(as.list(s), names(t)))
     names(t)[1:2] <- c("", "Group name"); t
   }
@@ -328,6 +338,7 @@ ewe_tables <- function(wb_path, dec = ",", fleet_cost_file = NULL) {
   ## typed into Edit multi-stanza groups.
   if (!is.null(ms) && all(c("FG_num", "Stanza", "Z") %in% names(ms))) {
     m <- ms[!is.na(suppressWarnings(as.numeric(ms$FG_num))), , drop = FALSE]
+    if ("Age_start_months" %in% names(m)) m <- m[order(suppressWarnings(as.numeric(m$Age_start_months))), , drop = FALSE]   # youngest stanza first
     if (nrow(m)) {
       num <- function(col) if (col %in% names(m)) suppressWarnings(as.numeric(m[[col]])) else rep(NA_real_, nrow(m))
       ba <- if ("BA_B_reference" %in% names(m)) num("BA_B_reference") else rep(NA_real_, nrow(m))
@@ -341,6 +352,17 @@ ewe_tables <- function(wb_path, dec = ",", fleet_cost_file = NULL) {
                                 check.names = FALSE, stringsAsFactors = FALSE)
     }
   }
+  ## What EwE will refuse or what will block balancing, found before import
+  chk <- character(0); nm <- function(k) paste0(fg$FG_num[k], " ", fg$FG_name[k], collapse = "; ")
+  k <- which(cons & !is_ms & !is.finite(PB)); if (length(k)) chk <- c(chk, paste0("ERROR  consumers without P/B: ", nm(k)))
+  k <- which(cons & !is.finite(QB)); if (length(k)) chk <- c(chk, paste0("ERROR  consumers without Q/B: ", nm(k)))
+  k <- which(type != "detritus" & !is.finite(B) & !is.finite(EE)); if (length(k)) chk <- c(chk, paste0("ERROR  groups with neither biomass nor EE: ", nm(k)))
+  k <- which(type == "producer" & !is.finite(PB)); if (length(k)) chk <- c(chk, paste0("ERROR  producers without P/B: ", nm(k)))
+  dsum <- colSums(D, na.rm = TRUE) + imp
+  k <- which(cons)[dsum == 0]; if (length(k)) chk <- c(chk, paste0("ERROR  consumers with an empty diet: ", nm(k)))
+  k <- which(cons)[dsum > 0 & abs(dsum - 1) > 0.01]; if (length(k)) chk <- c(chk, paste0("WARN   diets not summing to 1 (import included): ", nm(k)))
+  k <- which(type == "detritus" & !is.finite(B)); if (length(k)) chk <- c(chk, paste0("WARN   detritus groups without biomass: ", nm(k)))
+  attr(out, "checks") <- chk
   out
 }
 
@@ -353,6 +375,14 @@ write_ewe_tables <- function(wb_path, out_dir, model_name = "Western_Mediterrane
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   model_name <- gsub("[^A-Za-z0-9_.-]+", "_", model_name)
   paths <- character(0)
+  ## the checks, next to the files: read before importing into EwE
+  chk <- attr(tabs, "checks"); cf <- file.path(out_dir, paste0(model_name, "-CHECK_BEFORE_IMPORT.txt"))
+  writeLines(c(paste0("Checks of the EwE import files of ", model_name, " (", format(Sys.time(), "%Y-%m-%d %H:%M"), ")"),
+               if (length(chk)) chk else "No problems found.",
+               "", "ERROR: EwE cannot balance the model until it is fixed. WARN: worth a look.",
+               "Full diagnostics (EE, PREBAL, who eats whom): DiagnosEwE, tab 1 Model, this folder."), cf)
+  if (length(chk)) message("[EwE import] ", sum(grepl("^ERROR", chk)), " error(s), ", sum(grepl("^WARN", chk)), " warning(s): see ", basename(cf))
+  paths <- c(paths, cf)
   if (format %in% c("csv", "both")) {
     tc <- if (format == "both" && dec != ".") ewe_tables(wb_path, dec = dec, fleet_cost_file = fleet_cost_file) else tabs
     for (nm in names(tc)) {

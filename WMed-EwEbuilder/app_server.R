@@ -646,16 +646,10 @@ output$esp_scen_plot <- renderPlot({
                    panel.border = ggplot2::element_rect(colour = "grey70", fill = NA))
 })
 ## --- ggplot helpers shared by the explorers --------------------------------
-.gg_th <- function(base = 12, legend = "bottom") wm_theme(base_size = base) +
-  ggplot2::theme(legend.position = legend, legend.title = ggplot2::element_blank(), legend.text = ggplot2::element_text(size = base * 0.85),
-                 panel.grid.minor = ggplot2::element_blank(), panel.grid.major = ggplot2::element_line(colour = "grey92", linewidth = 0.4),
-                 panel.border = ggplot2::element_rect(colour = "grey80", fill = NA, linewidth = 0.4),
-                 plot.title = ggplot2::element_text(face = "bold", size = base * 1.08), plot.title.position = "plot",
-                 plot.subtitle = ggplot2::element_text(colour = "grey35", size = base * 0.85),
-                 plot.caption = ggplot2::element_text(colour = "grey40", size = base * 0.75, hjust = 0), plot.caption.position = "plot",
-                 strip.text = ggplot2::element_text(face = "bold", hjust = 0, size = base * 0.85),
-                 axis.text = ggplot2::element_text(colour = "grey25"), axis.title = ggplot2::element_text(colour = "grey30", size = base * 0.85),
-                 plot.margin = ggplot2::margin(6, 12, 6, 6))
+## the shared figure style (shared/figure_style.R), with faint horizontal lines to read values off
+.gg_th <- function(base = 12, legend = "bottom") wm_theme(base_size = base, grid = "y", legend = legend) +
+  ggplot2::theme(legend.title = ggplot2::element_blank(), plot.caption.position = "plot",
+                 plot.caption = ggplot2::element_text(colour = "grey40", size = base - 2, hjust = 0), plot.margin = ggplot2::margin(6, 12, 6, 6))
 .gg_msg <- function(txt) ggplot2::ggplot() + ggplot2::annotate("text", x = 0, y = 0, label = txt, size = 4.6, colour = "grey35", lineheight = 1.1) +
   ggplot2::xlim(-1, 1) + ggplot2::theme_void()
 .gg_short <- function(v, n = 36) ifelse(nchar(v) > n, paste0(substr(v, 1, n - 1), "…"), v)
@@ -2217,7 +2211,7 @@ observeEvent(input$setup_check, {
 ## FGs with F > 1 and the FGs with no Ecopath B (from the REVIEW tables).
 .last_logs <- function() {
   if (is.na(.out_dir)) return(character(0))
-  f <- list.files(.out_dir, "^\\d{8}_0[1-6]_.*_log\\.txt$", full.names = TRUE)
+  f <- list.files(c(file.path(.out_dir, "logs"), .out_dir), "^\\d{8}_0[1-6]_.*_log\\.txt$", full.names = TRUE)
   if (!length(f)) return(character(0))
   step <- sub("^\\d{8}_(0[1-6])_.*$", "\\1", basename(f))
   f <- f[order(file.mtime(f), decreasing = TRUE)]; step <- sub("^\\d{8}_(0[1-6])_.*$", "\\1", basename(f))
@@ -3158,3 +3152,86 @@ output$mod_table <- renderUI({ x <- .models_inv(); if (is.null(x) || !nrow(x)) r
 output$dl_models <- downloadHandler(
   filename = function() "ewe_models_western_mediterranean.csv",
   content = function(file) { x <- .models_inv(); if (is.null(x)) x <- data.table(); fwrite(x, file, sep = ";", dec = ",", bom = TRUE) })
+
+## --- Ecospace inputs of EwE models (card "Ecospace inputs of EwE models") ---
+## The ESRI ASCII maps (.asc) of each model: the grids of this page (05b, in
+## environment/ecospace_drivers/), the EcospaceRunner models (ewe_models/)
+## and the model folders next to the output folder (models/: folders of
+## your EwE models with their Ecospace maps). A folder of maps = one layer;
+## its files, sorted by name, are its time steps. Each map is checked
+## against the model's depth map: same grid (rows, columns, corner, cell
+## size) and same land cells.
+.mi_sources <- reactive({
+  run_state(); od <- .inputs_run_dir(); if (is.na(od) || !dir.exists(od)) return(NULL)
+  s <- list()
+  for (g in list.dirs(file.path(od, "environment", "ecospace_drivers"), recursive = FALSE)) s[[paste0("This page's grid: ", basename(g))]] <- g
+  for (m in list.dirs(file.path(od, "ewe_models"), recursive = FALSE)) s[[paste0("EcospaceRunner: ", basename(m))]] <- m
+  for (m in list.dirs(file.path(dirname(normalizePath(od)), "models"), recursive = FALSE)) s[[paste0("Model folder: ", basename(m))]] <- m
+  s[vapply(s, function(d) length(list.files(d, "\\.asc$", recursive = TRUE, ignore.case = TRUE)) > 0, logical(1))]
+})
+.mi_layers <- reactive({
+  d <- input$mi_src; req(d, nzchar(d), dir.exists(d))
+  f <- list.files(d, "\\.asc$", recursive = TRUE, ignore.case = TRUE)
+  ## a folder whose file names differ only by numbers (sst_1995_01, sst_1995_02...) is one layer in time;
+  ## any other map (depth, mud, MPA...) is a layer of its own
+  key <- paste(dirname(f), gsub("[0-9]+", "#", basename(f)), sep = "|")
+  n <- as.integer(table(key)[key])
+  single <- f[n == 1]
+  tk <- unique(key[n > 1]); tv <- sub("\\|", "/", tk)                       # value: folder/name pattern with # for the numbers
+  lay <- c(stats::setNames(single, single),
+           stats::setNames(tv, paste0(gsub("#", "*", tv, fixed = TRUE), "  (", as.integer(table(key)[tk]), " maps in time)")))
+  lay[order(names(lay))]
+})
+observe({ s <- .mi_sources(); cur <- isolate(input$mi_src)
+  updateSelectInput(session, "mi_src", choices = if (length(s)) s else c("(no Ecospace maps found)" = ""),
+                    selected = if (!is.null(cur) && cur %in% unlist(s)) cur else if (length(s)) s[[1]] else "") })
+observe({ l <- .mi_layers(); updateSelectizeInput(session, "mi_layer", choices = l, selected = l[1]) })
+.mi_files <- reactive({ d <- input$mi_src; l <- input$mi_layer; req(d, l, nzchar(l))
+  if (!grepl("#", l, fixed = TRUE)) return(file.path(d, l))
+  ff <- list.files(file.path(d, dirname(l)), "\\.asc$", full.names = TRUE, ignore.case = TRUE)
+  sort(ff[gsub("[0-9]+", "#", basename(ff)) == basename(l)]) })
+output$mi_slider <- renderUI({ f <- .mi_files(); if (length(f) < 2) return(NULL)
+  sliderInput("mi_step", NULL, min = 1, max = length(f), value = 1, step = 1, width = "100%", ticks = FALSE,
+              animate = animationOptions(interval = 900)) })
+.mi_file <- reactive({ f <- .mi_files(); i <- input$mi_step; if (is.null(i) || i > length(f)) i <- 1; f[i] })
+.mi_head <- function(f) { h <- readLines(f, n = 6, warn = FALSE); k <- tolower(sub("\\s.*$", "", trimws(h))); v <- sub("^\\S+\\s+", "", trimws(h))
+  stats::setNames(as.list(v[k %in% c("ncols", "nrows", "xllcorner", "yllcorner", "xllcenter", "yllcenter", "cellsize", "nodata_value")]), k[k %in% c("ncols", "nrows", "xllcorner", "yllcorner", "xllcenter", "yllcenter", "cellsize", "nodata_value")]) }
+.mi_base <- reactive({ d <- input$mi_src; req(d)
+  f <- list.files(d, "^(depth|depth_used|base|basemap)[^/]*\\.asc$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
+  if (length(f)) f[order(nchar(f))][1] else NA_character_ })
+.mi_raster <- function(f) { r <- terra::rast(f); if (is.na(terra::crs(r)) || !nzchar(terra::crs(r))) terra::crs(r) <- "EPSG:4326"; r }
+output$mi_info <- renderUI({
+  f <- .mi_file(); req(file.exists(f)); h <- .mi_head(f); r <- .mi_raster(f); v <- terra::values(r, mat = FALSE)
+  b <- .mi_base(); same <- NULL
+  if (!is.na(b) && normalizePath(b) != normalizePath(f)) {
+    hb <- .mi_head(b); rb <- .mi_raster(b); vb <- terra::values(rb, mat = FALSE)
+    grid_ok <- isTRUE(all.equal(as.numeric(unlist(h[c("ncols", "nrows", "cellsize")])), as.numeric(unlist(hb[c("ncols", "nrows", "cellsize")])), tolerance = 1e-6)) &&
+               isTRUE(all.equal(as.vector(terra::ext(r)), as.vector(terra::ext(rb)), tolerance = 1e-6))
+    sea <- is.finite(vb) & vb > 0                                    # water cells of the depth map (0 or missing = land)
+    mask_ok <- grid_ok && all(is.finite(v[sea])) && all(!is.finite(v[!sea]) | v[!sea] == 0)   # values at every sea cell; land missing or 0
+    same <- tags$li(if (grid_ok) "\u2714 same grid as the depth map" else tags$span(class = "text-danger", "\u2716 not the grid of the depth map (", basename(b), "): Ecospace needs every map on the base map's grid"),
+                    if (grid_ok) { if (mask_ok) "; same water cells" else tags$span(class = "text-warning", "; water cells differ from the depth map (gaps at sea, or values other than 0 on land)") })
+  }
+  tags$ul(class = "small mb-1",
+    tags$li(tags$code(sub(paste0("^", input$mi_src, "/?"), "", f))),
+    tags$li(sprintf("%s columns \u00d7 %s rows, cell %s, lower-left corner %s, %s; missing value %s",
+                    h$ncols, h$nrows, h$cellsize, h$xllcorner %||% h$xllcenter, h$yllcorner %||% h$yllcenter, h$nodata_value %||% "(not set)")),
+    tags$li(sprintf("%d cells with values; min %s, median %s, max %s", sum(is.finite(v)),
+                    format(signif(min(v, na.rm = TRUE), 3)), format(signif(stats::median(v, na.rm = TRUE), 3)), format(signif(max(v, na.rm = TRUE), 3)))),
+    same)
+})
+`%||%` <- function(a, b) if (is.null(a)) b else a
+.mi_plot <- reactive({
+  f <- .mi_file(); req(file.exists(f)); r <- .mi_raster(f); d <- .esp_df(r)
+  b <- .mi_base(); dep <- if (!is.na(b)) tryCatch(.mi_raster(b), error = function(e) r) else r
+  if (!isTRUE(all.equal(as.vector(terra::ext(dep)), as.vector(terra::ext(r)), tolerance = 1e-6))) dep <- r
+  if (identical(dim(dep), dim(r)) && !identical(dep, r)) { r <- terra::mask(r, dep, maskvalues = c(NA, 0)); d <- .esp_df(r) }   # land of the depth map (0) not drawn
+  else if (grepl("depth", basename(f), ignore.case = TRUE)) { r <- terra::ifel(r > 0, r, NA); d <- .esp_df(r) }
+  nm <- tolower(basename(f)); v <- if (grepl("depth", nm)) "depth" else if (grepl("temp|sst|sbt|thetao", nm)) "temp" else if (grepl("sal|sss|so_", nm)) "sal_surf" else "hab"
+  lim <- if (nrow(d)) stats::quantile(d$value, c(0.01, 0.99), names = FALSE) else c(0, 1); if (lim[1] == lim[2]) lim <- lim + c(-1, 1) * max(abs(lim[1]) * 0.01, 1e-6)
+  .esp_gg(d, dep, .esp_fill(v, lim = lim, name = NULL)) + ggplot2::labs(title = sub("\\.asc$", "", basename(f), ignore.case = TRUE),
+    caption = paste0(names(which(unlist(.mi_sources()) == input$mi_src))[1], " | colours: 1st-99th percentile of the cells"))
+})
+output$mi_plot <- renderPlot(.mi_plot(), res = 96, height = function() { r <- tryCatch(.mi_raster(.mi_file()), error = function(e) NULL)
+  w <- session$clientData$output_mi_plot_width %||% 900; if (is.null(r)) 400 else min(900, max(300, w * terra::nrow(r) / terra::ncol(r) + 120)) })
+output$dl_mi_asc <- downloadHandler(function() basename(.mi_file()), function(file) file.copy(.mi_file(), file))

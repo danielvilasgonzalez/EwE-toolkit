@@ -168,10 +168,9 @@ tagList(
           var sub = $('<ul></ul>');
           add(sub, '#run_summary', 'Run summary');
           var ex = add(sub, '#wm-results-explorers', 'Results explorers'), exl = $('<ul></ul>');
-          [['#wm-haul-map-box', 'Survey hauls explorer'], ['#wm-fg-explorer', 'FG explorer'], ['#wm-fleet-explorer', 'Fleet explorer'],
-           ['#wm-diet-explorer', 'Diet explorer'], ['#wm-esp-explorer', 'Ecospace maps explorer'], ['#wm-resp-explorer', 'Responses explorer'],
-           ['#wm-models-explorer', 'Other EwE models']
-          ].forEach(function (e) { if ($(e[0]).length) add(exl, e[0], e[1], null, true); });
+          // every explorer card of the page, in page order, named by its own title (a new card is listed by itself)
+          $('details.card[id^=\"wm-\"]').each(function () {
+            var t = $(this).children('summary').first().text().trim(); if (t) add(exl, '#' + this.id, t, null, true); });
           ex.append(exl);
           add(sub, '#results', 'Key plots', '#wm-view-key');
           add(sub, '#results', 'All plots', '#wm-view-all');
@@ -618,6 +617,17 @@ tagList(
           downloadButton("dl_esp_zip", "Download all the maps of this base map and scenario (.zip of .asc)", class = "btn-sm btn-outline-secondary ms-2")),
         uiOutput("esp_scen_ui"),
         tags$div(class = "wm-help", "Press \u25B6 under the slider to play the years (or months). Grey = land. Colour scales run from the 1st to the 99th percentile of the cell values (a few extreme coastal cells do not flatten the map); \u201cSame for all years” takes them over all the maps. \u201cAll habitat drivers\u201d shows depth, the dominant habitat and the share of each habitat per cell together. The changes between years are small next to the seasonal cycle, so with \u201cValues\u201d the years look alike: \u201cDifference from the average year\u201d shows each map minus the mean of that month over all years (red = warmer / higher, blue = colder / lower). The line under the single-month map is the mean of each monthly map over the water cells, with the month shown marked: the historical maps (grey) and, when there are, the climate scenarios of this base map in colour from the year after the historical series."))),
+    tags$details(class = "card mb-3", id = "wm-model-inputs-explorer",
+      tags$summary(class = "card-header py-2", tags$strong("Ecospace inputs of EwE models")),
+      tags$div(class = "wm-help px-3 pt-2", "The Ecospace maps (.asc) of each model: the grids of this page (05b), the EcospaceRunner models and the folders of your models next to the output folder (models/). Each map is checked against its model's depth map."),
+      tags$div(class = "card-body py-2",
+        fluidRow(column(5, selectInput("mi_src", "Model", choices = NULL, width = "100%")),
+                 column(7, selectizeInput("mi_layer", "Map or folder of maps", choices = NULL, width = "100%"))),
+        uiOutput("mi_slider"),
+        uiOutput("mi_info"),
+        plotOutput("mi_plot", height = "auto"),
+        tags$div(class = "mt-2", downloadButton("dl_mi_asc", "Download this map (.asc)", class = "btn-sm btn-outline-secondary")),
+        tags$div(class = "wm-help mt-1", "A folder with many maps is one layer in time: the slider steps through its files in name order (\u25B6 plays them). Grey = land. Colours run from the 1st to the 99th percentile of the cells. Add a model: put its folder (with its .asc maps) in models/ next to the output folder."))),
     tags$details(class = "card mb-3", id = "wm-resp-explorer",
       tags$summary(class = "card-header py-2", tags$strong("Responses explorer")),
       tags$div(class = "wm-help px-3 pt-2", "Ecospace response functions of the FGs (AquaMaps) by driver, over the driver values of the Ecospace maps."),

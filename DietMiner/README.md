@@ -97,5 +97,47 @@ rows, a French table for red mullet) and its answer key
 2 Sources, extract it, then 4 Validate > Compare with the answer key (reference
 EX1). `make_example.R` rebuilds both. All values are made up.
 
+**Instructions sent to the model (extraction contexts)**: what the model is told
+to do lives in plain-text files in `DietMiner/context/`, not in the code.
+`extraction_context_v1.md` is the original wording; `extraction_context_v2.md`
+adds how to read the tables (a worked example), the usual mistakes and a check
+before answering. Lines inside `<!-- -->` are notes for people and are not sent;
+`{{pages}}` is replaced by the pages read. Pick the version in 4 Extract
+(*Instructions*). To improve it: in 5 Validate > **Compare contexts**, start from a
+version, change one thing, save it under a new name (it goes to
+`<out_dir>/dietminer/contexts/`; versions are never overwritten), then compare
+the versions on a source with an answer key. Each version is scored by recall
+(records of the key it found), precision (records it read that are in the key)
+and values within 5 points; readings are cached, so a version is paid for once,
+and every comparison is added to `context_comparisons.csv`. Each record's log
+keeps the version id (name and a short checksum of the text), so any extraction
+can be traced to the exact instructions used. Keep the worked example free of
+the species in your answer key, or the comparison measures memory, not reading.
+
 Packages: shiny, bslib, DT, data.table, ggplot2, httr2, jsonlite, pdftools,
 qpdf, png, base64enc, readxl, openxlsx. Works on Windows and macOS.
+
+**Monthly literature screening**: `DietMiner/screen_literature.R` searches
+OpenAlex and Crossref with the saved searches in
+`<out_dir>/dietminer/screening/searches.csv` (made on the first run; one search
+per row, predators separated by `|`), leaves out what is already in the database
+or was reported in an earlier run, drops human-nutrition papers ("Mediterranean
+diet"), and, with a Claude API key in `~/.Renviron`, sorts the rest into include,
+maybe or exclude with the screening context in `DietMiner/context/screening/`
+(edit a copy to change the rules). It writes `<date>_new_papers.md` to read and
+`<date>_new_papers.csv` with the reasons. The AI decisions are a first sort:
+open the *include* and *maybe* papers before adding them in 2 Find.
+
+Run it by hand from the repository folder (`Rscript DietMiner/screen_literature.R`),
+or let your computer run it on the 1st of each month:
+
+- macOS: `crontab -e`, then add the line
+  `0 10 1 * * cd ~/Documents/GitHub/EwE-toolkit && Rscript DietMiner/screen_literature.R >> /tmp/dietminer_screening.log 2>&1`
+  (use the full path that `which Rscript` gives; if the log says "Operation not
+  permitted", give `cron` Full Disk Access in System Settings > Privacy & Security).
+- Windows (Command Prompt):
+  `schtasks /create /sc monthly /d 1 /st 10:00 /tn "DietMiner screening" /tr "\"C:\Program Files\R\R-4.5.1\bin\Rscript.exe\" \"C:\path\to\EwE-toolkit\DietMiner\screen_literature.R\""`
+  (your R version and folder).
+
+The computer has to be on at that time; a missed month is caught up at the next
+run, because each run searches from the date of the last one.

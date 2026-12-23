@@ -39,6 +39,9 @@ source(file.path(dirname(.app_dir), "shared", "figure_style.R"))  # wm_theme(): 
 out_dir <- tryCatch({ source(file.path(.repo, "WMed-EwEbuilder", "wmed_paths.R")); wmed_set_paths(git_dir = .repo, quiet = TRUE); get("out_dir", envir = .GlobalEnv) },
                     error = function(e) NA_character_)
 LIB_DIR <- if (is.null(out_dir) || is.na(out_dir)) path.expand("~/DietMiner") else file.path(out_dir, "dietminer")
+## extraction contexts: the versions that come with DietMiner, and your own (LIB_DIR/contexts)
+CTX_DIRS <- c(file.path(.repo, "DietMiner", "context"), file.path(LIB_DIR, "contexts"))
+.ctx_choices <- function() { f <- dm_context_files(CTX_DIRS); stats::setNames(f, paste0(sub("\\.md$", "", basename(f)), ifelse(startsWith(f, CTX_DIRS[2]), "  (yours)", ""))) }
 dir.create(LIB_DIR, recursive = TRUE, showWarnings = FALSE)
 SETTINGS <- file.path(LIB_DIR, "settings.json")       # template path and names only - never the API key
 .settings <- function() if (file.exists(SETTINGS)) jsonlite::read_json(SETTINGS) else list()
@@ -173,6 +176,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
           .help("Nothing leaves the computer. Scanned pages need a vision model (e.g. qwen2.5vl, llama3.2-vision, gemma3); expect weaker readings of old tables than the Claude API - the checks and the second reading matter more here.")),
         textInput("pages", "Pages (empty = all; e.g. 3-9, 12)", width = "100%"),
         numericInput("chunk", "Pages per request", 8, min = 1, max = 40, width = "100%"),
+        selectInput("ctx", "Instructions (extraction context)", choices = .ctx_choices(), selected = tail(.ctx_choices(), 1), width = "100%"),
         textAreaInput("extra", "Notes for the model (optional)", rows = 2, width = "100%",
                       placeholder = "e.g. Table 2 gives %W per size class; prey names in Catalan"),
         actionButton("go", "Extract", class = "btn-success"), actionButton("verify", "Second reading", class = "ms-2"),
@@ -203,7 +207,17 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       fluidRow(column(4, fileInput("bm_file", NULL, accept = c(".xlsx", ".csv"), buttonLabel = "Answer key", width = "100%")),
                column(5, selectInput("bm_ref", NULL, choices = character(0), width = "100%")),
                column(3, checkboxInput("bm_acc", "Accepted records only", FALSE), actionButton("bm_go", "Compare", class = "btn-primary"))),
-      fluidRow(column(4, uiOutput("bm_sum")), column(8, DT::DTOutput("bm_det"), downloadButton("bm_dl", "Comparison (.csv)", class = "mt-2"))))),
+      fluidRow(column(4, uiOutput("bm_sum")), column(8, DT::DTOutput("bm_det"), downloadButton("bm_dl", "Comparison (.csv)", class = "mt-2")))),
+    .card("Compare contexts", step = "5", icon = "\U0001f9ea",
+      .help("The instructions sent with the pages control how well they are read. Edit a copy of a context, save it under a new name, and compare the versions on the answer key above: each version reads the open source with the same model and pages, and is scored by the records it finds (recall), the records it reads that are in the key (precision) and the values within 5 points. Change one thing at a time. Each reading is kept, so a version is paid for once; on the Claude API each version costs a full reading of the source."),
+      fluidRow(column(7, selectInput("ctx_edit_from", "Start from", choices = .ctx_choices(), selected = tail(.ctx_choices(), 1), width = "100%")),
+               column(5, textInput("ctx_new_name", "Save as (new name)", placeholder = "e.g. extraction_context_v3_subtotals", width = "100%"))),
+      textAreaInput("ctx_text", NULL, rows = 14, width = "100%"),
+      actionButton("ctx_save", "Save this version", class = "btn-sm"),
+      tags$hr(),
+      fluidRow(column(8, selectizeInput("ctx_cmp", "Versions to compare", choices = .ctx_choices(), multiple = TRUE, width = "100%")),
+               column(4, actionButton("ctx_go", "Compare on the answer key", class = "btn-primary mt-4"))),
+      DT::DTOutput("ctx_tbl"), plotOutput("ctx_plot", height = "260px"))),
 
   bslib::nav_panel(suite_tab("6", "Add to database"), value = "6 Add to database",
     .card("Records to export", step = "6", icon = "\U0001f4e4",
@@ -520,7 +534,7 @@ server <- function(input, output, session) {
     withProgress(message = msg, value = 0, {
       res <- dm_extract(pdf, input$engine, pg, input$chunk, model = if (input$engine == "claude") input$cl_model else input$ol_model,
                         key = .key(), url = input$ol_url, images = switch(input$ol_img, always = TRUE, never = FALSE, "auto"),
-                        save_dir = rv$dir, progress = function(v, d) setProgress(v, detail = d), extra = input$extra)
+                        save_dir = rv$dir, progress = function(v, d) setProgress(v, detail = d), extra = input$extra, context = input$ctx)
     })
     s <- rv$state; s$log <- rbind(s$log %||% data.table(), res$log, fill = TRUE)
     if (nrow(res$records)) {
@@ -692,6 +706,37 @@ server <- function(input, output, session) {
     DT::formatStyle("match", target = "row", backgroundColor = DT::styleEqual(c("missed", "extra (not in key)", "found (prey genus)"), c("#f8d7da", "#fff3cd", "#e8f1fb"))))
   output$bm_dl <- downloadHandler(function() paste0("DietMiner_vs_answer_key_", format(Sys.Date(), "%Y%m%d"), ".csv"),
     function(file) fwrite(bm_res()$detail, file, sep = ";", dec = ","))
+  ## --- extraction contexts: edit, save, compare ---
+  observeEvent(input$ctx_edit_from, { f <- input$ctx_edit_from; req(f, file.exists(f))
+    updateTextAreaInput(session, "ctx_text", value = paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "\n")) })
+  observeEvent(input$ctx_save, {
+    nm <- gsub("[^A-Za-z0-9_.-]+", "_", trimws(input$ctx_new_name)); if (!nzchar(nm)) return(showNotification("Give the new version a name.", type = "warning"))
+    d <- CTX_DIRS[2]; dir.create(d, recursive = TRUE, showWarnings = FALSE); f <- file.path(d, paste0(sub("\\.md$", "", nm), ".md"))
+    if (file.exists(f)) return(showNotification("A version with this name exists: pick another name (versions are not overwritten).", type = "warning"))
+    writeLines(enc2utf8(input$ctx_text), f, useBytes = TRUE)
+    ch <- .ctx_choices(); for (id in c("ctx", "ctx_edit_from")) updateSelectInput(session, id, choices = ch, selected = if (id == "ctx") input$ctx else f)
+    updateSelectizeInput(session, "ctx_cmp", choices = ch, selected = c(input$ctx_cmp, f))
+    showNotification(paste("Saved:", basename(f)), type = "message") })
+  ctx_res <- reactiveVal(NULL)
+  observeEvent(input$ctx_go, {
+    tryCatch({
+      req(length(input$ctx_cmp) >= 1); k <- bm_key(); lab <- if ("test_id" %in% names(k)) paste(k$test_id, substr(k$Reference, 1, 90)) else substr(k$Reference, 1, 100)
+      k <- k[lab == input$bm_ref]; if (!nrow(k)) stop("Load the answer key and pick the reference of the open source above.")
+      pdf <- .pdf(); pg <- dm_parse_pages(input$pages, dm_pages(pdf))
+      withProgress(message = "Reading the source with each version", value = 0, {
+        ctx_res(dm_context_eval(pdf, k, input$ctx_cmp, rv$ref, input$engine, if (input$engine == "claude") input$cl_model else input$ol_model,
+                                .key(), input$ol_url, pg, input$chunk, cache_dir = file.path(LIB_DIR, "context_cache"),
+                                progress = function(v, d) setProgress(v, detail = d)))
+      })
+      fwrite(cbind(time = format(Sys.time(), "%Y-%m-%d %H:%M"), source = basename(pdf), ctx_res()), file.path(LIB_DIR, "context_comparisons.csv"), append = TRUE, sep = ";", dec = ",")
+    }, error = function(e) showNotification(conditionMessage(e), type = "warning", duration = 10)) })
+  output$ctx_tbl <- DT::renderDT({ x <- ctx_res(); req(x)
+    DT::datatable(x, rownames = FALSE, options = list(dom = "t", scrollX = TRUE)) |> DT::formatPercentage(intersect(c("recall", "precision"), names(x)), 0) })
+  output$ctx_plot <- renderPlot({ x <- ctx_res(); req(x, "recall" %in% names(x))
+    d <- melt(x[, .(context, recall, precision)], id.vars = "context", variable.name = "score")
+    ggplot(d, aes(value, context, fill = score)) + geom_col(position = position_dodge(width = 0.7), width = 0.65) +
+      scale_x_continuous(limits = c(0, 1), labels = scales::percent) + scale_fill_manual(values = c(recall = "#0072B2", precision = "#E69F00"), name = NULL) +
+      labs(x = NULL, y = NULL, title = "Records found (recall) and records read that are right (precision)") + wm_theme(base_size = 12, grid = "x") }, res = 110)
   ## --- export ---
   .x_rows <- function(r) { if (!nrow(r)) return(r)
     r <- r[status %in% input$x_status]; if (isTRUE(input$x_sub)) r <- r[!is_subtotal %in% TRUE]; if (isTRUE(input$x_err)) r <- r[severity != "error"]; r }

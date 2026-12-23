@@ -2,7 +2,7 @@
 
 <img src="../WMed-EwEbuilder/images/diagnosewe_logo.png" alt="DiagnosEwE" height="80">
 
-Part of the [EwE-toolkit](../README.md). Diagnostics of Ecopath, Ecosim and Ecospace models: it shows what to look at in a model before balancing, fitting or using it. It changes nothing in the model.
+Part of the [EwE-toolkit](../README.md). Diagnostics of Ecopath, Ecosim and Ecospace models: what to look at before balancing a model, how well a run fits the time series, and how well it places the biomass in space. It changes nothing in the model.
 
 Start it from R with the repository folder as the working directory:
 
@@ -33,7 +33,19 @@ ch <- ecopath_input_checks(x)                      # one row per group, with fla
 pb <- ecopath_prebal(x, ch)                        # slopes, span, groups off the slopes
 ```
 
+## Ecosim (available)
+
+**5 Ecosim**: the fit of a run to the time series it should reproduce. Give the Ecosim output folder of a run (`Biomass_annual.csv`, `Catch_annual.csv`, as EwE and EcospaceRunner write them; the newest EcospaceRunner run is filled in) and the observed series (an EwE time-series csv, or the WMed-EwEbuilder workbook, sheet `Ecosim_ts`). Per series: q (fitted for relative series, 1 for absolute series and catches), SS of the log residuals as EwE computes it, weighted SS, modelling efficiency (MEF), correlation, reliability index, bias; with hold-out years, the same for the years after the fit; AIC and AICc with the number of parameters estimated. Figures: observed and predicted for every series.
+
+## Ecospace (available)
+
+**6 Ecospace**: where a run puts the biomass against where it is observed. Give the run's maps (`EcospaceMapBiomass-<group>-<step>.asc`) and the observed distributions: a folder of .asc maps on the run's grid, named by group, or a csv of points (`lon, lat, group, value`, e.g. survey densities, averaged by cell). Only the pattern is compared (each map as shares of its total): Schoener's overlap D, rank correlation, MEF of the shares, distance between the centres of gravity, hotspot match; maps of observed, predicted and their difference.
+
+From R: `ecosim_fit(ecosim_read_obs(f), ecosim_read_pred(dir), holdout_from = 2015)` and `ecospace_fit(ecospace_read_pred(dir), ecospace_read_obs(path, grid))`; definitions and references in the headers of `lib_ecosim_checks.R` and `lib_ecospace_checks.R`.
+
+**7 Report**: the tables and figures of every check run in the session, in one zip.
+
 ## Next
 
-- **Ecosim**: fit to the time series (SS, AICc, weights), skill metrics, hold-out years.
-- **Ecospace**: predicted against observed distributions, spatial cross-validation.
+- Ecosim: fit several runs at once (EcospaceRunner batches) and rank them by AICc.
+- Ecospace: cross-validation by area (fit on some GSAs, check on the others).
