@@ -130,7 +130,18 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
       downloadButton("dl", "Download the report (.zip)", class = "btn-primary btn-sm")))
 )))
 
+`%||%` <- function(a, b) if (is.null(a) || length(a) == 0) b else a
 server <- function(input, output, session) {
+  ## Opened from EcospaceRunner (Results > Check this run in DiagnosEwE): the
+  ## address carries the run's folders, e.g. ?sim=<folder>&obs=<file>&esp=<folder>&tab=ecosim
+  observeEvent(session$clientData$url_search, {
+    q <- shiny::parseQueryString(session$clientData$url_search %||% "")
+    if (nzchar(q$sim %||% "")) updateTextInput(session, "sim_dir", value = q$sim)
+    if (nzchar(q$obs %||% "")) updateTextInput(session, "sim_obs", value = q$obs)
+    if (nzchar(q$esp %||% "")) updateTextInput(session, "esp_dir", value = q$esp)
+    tab <- switch(q$tab %||% "", ecosim = "5 Ecosim", ecospace = "6 Ecospace", NULL)
+    if (!is.null(tab)) bslib::nav_select("nav", tab, session = session)
+  }, once = TRUE)
   rv <- reactiveValues(x = NULL, ch = NULL, pb = NULL, err = NULL)
   ## the model is checked by itself on start when the default folder holds one; Check does it again
   .load_model <- function() {
@@ -242,10 +253,10 @@ server <- function(input, output, session) {
     r <- tryCatch({
       o <- ecosim_read_obs(trimws(input$sim_obs)); p <- ecosim_read_pred(trimws(input$sim_dir))
       h <- if (is.finite(input$sim_hold)) as.integer(input$sim_hold) else NULL
-      f <- ecosim_fit(o, p, holdout_from = h); list(o = o, p = p, f = f, h = h)
+      f <- ecosim_fit(o, p, holdout_from = h); list(o = o, p = p, f = f, h = h, hd = ecosim_run_header(trimws(input$sim_dir)))
     }, error = function(e) { sv$err <- conditionMessage(e); NULL })
     if (is.null(r)) return()
-    sv$obs <- r$o; sv$pred <- r$p; sv$fit <- r$f; sv$hold <- r$h
+    sv$obs <- r$o; sv$pred <- r$p; sv$fit <- r$f; sv$hold <- r$h; sv$hd <- r$hd
     sv$aic <- if (isTRUE(input$sim_k > 0)) ecosim_aic(r$f, input$sim_k) else NULL
     fitted <- r$f[n >= 2][order(-wSS)]
     updateSelectizeInput(session, "sim_pick", choices = stats::setNames(fitted$series, fitted$name), selected = utils::head(fitted$series, 12))
@@ -254,7 +265,12 @@ server <- function(input, output, session) {
     if (!is.null(sv$err)) return(tags$div(class = "text-danger", sv$err))
     f <- sv$fit; if (is.null(f)) return(.help("Choose the run and the observations and press Compare."))
     ff <- f[n >= 2]; box <- function(n, lab, col = "#7a3e0c") tags$div(class = "dg-box", tags$span(class = "dg-num", style = paste0("color:", col), n), " ", lab)
+    hd <- sv$hd %||% list(); y0 <- suppressWarnings(min(sv$obs$year[sv$obs$kind %in% c("biomass", "catch")], na.rm = TRUE))
+    warn_ts <- if (identical(hd$time_series, "-")) "This run loaded no time series in EwE (its header says TimeSeries: -): EwE did not force it with the series' effort or catches, so the fit below is not the one EwE reports. Run it again with the time-series dataset selected."
+               else if (is.finite(hd$start_year %||% NA) && is.finite(y0) && hd$start_year != y0) sprintf("The run starts in %d but the observations in %d: check that the run used this time-series dataset (run: %s).", hd$start_year, y0, hd$time_series %||% "?")
     tagList(
+      if (!is.null(warn_ts)) tags$div(class = "alert alert-warning py-2 small", warn_ts),
+      if (!is.null(hd$time_series)) .help(sprintf("Run: Ecosim scenario %s, time series %s, from %s (EwE %s).", hd$scenario %||% "?", hd$time_series %||% "?", hd$start_year %||% "?", hd$ewe %||% "?")),
       box(nrow(ff), sprintf("series compared (%d observations); %d not fitted: drivers or no match", sum(ff$n), nrow(f) - nrow(ff))),
       box(sum(ff$skill == "good"), "with good skill (MEF \u2265 0.5)", "#009E73"),
       box(sum(ff$skill == "fair"), "fair (MEF 0\u20130.5)", SEV_COL[["warn"]]),

@@ -330,7 +330,9 @@ tryCatch({
   .wbp <- file.path(out_dir, "ecopath_ecosim_inputs.xlsx")
   if (file.exists(.wbp)) {
     .fc <- if (exists("pcloud_dir") && !is.na(pcloud_dir)) file.path(pcloud_dir, "data", "fisheries", "fleet_costs_ewe.csv") else NULL
-    .ew <- write_ewe_tables(.wbp, file.path(out_dir, "ewe_import"), EWE_MODEL_NAME, EWE_EXPORT_FORMAT, EWE_DECIMAL, fleet_cost_file = .fc)
+    ## groups whose B Ecopath estimates top-down (EE given): pCloud data/Complementary data/ecopath_topdown_groups.csv, column use
+    .td <- if (exists("pcloud_dir") && !is.na(pcloud_dir)) file.path(pcloud_dir, "data", "Complementary data", "ecopath_topdown_groups.csv") else NULL
+    .ew <- write_ewe_tables(.wbp, file.path(out_dir, "ewe_import"), EWE_MODEL_NAME, EWE_EXPORT_FORMAT, EWE_DECIMAL, fleet_cost_file = .fc, topdown_file = .td)
     message("[EwE import] ", length(.ew), " file(s) in ", file.path(out_dir, "ewe_import"), ": ", paste(basename(.ew), collapse = ", "))
   }
 }, error = function(e) message("[EwE import] tables not written: ", conditionMessage(e)))

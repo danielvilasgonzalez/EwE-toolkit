@@ -130,7 +130,11 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         tags$hr(),
         selectInput("map_what", "Map", c("Biomass", "Catch", "Effort")),
         selectInput("map_name", "Group or fleet", choices = NULL),
-        uiOutput("map_year_ui")),
+        uiOutput("map_year_ui"),
+        tags$hr(),
+        actionButton("to_diag", "Check this run in DiagnosEwE", class = "btn-sm btn-outline-primary"),
+        .help(class = "mt-1", "Fit of the run to the model's own time series (sum of squares, q, MEF per series, as EwE computes them) and, for Ecospace runs, the maps. The series are written from the model file to the run's folder (timeseries_used.csv)."),
+        tags$script(HTML("$(function () { Shiny.addCustomMessageHandler('er_open_url', function (u) { window.open(u, '_blank'); }); });"))),
       bslib::navset_card_tab(
         bslib::nav_panel("Time series", plotOutput("res_ts", height = "560px")),
         bslib::nav_panel("Map", plotOutput("res_map", height = "560px")),
@@ -504,6 +508,35 @@ server <- function(input, output, session) {
               spc = ewer_read_ecospace_means(od), maps = ewer_ecospace_maps(od))
     assign(id, d, envir = .cache); d
   }
+  ## --- Check a run in DiagnosEwE: the run's folders and its time series ----
+  .diag <- new.env()
+  observeEvent(input$to_diag, {
+    id <- input$res_run; req(id)
+    rd <- file.path(RUNS_DIR, id); mt <- jsonlite::read_json(file.path(rd, "meta.json"))
+    ri <- tryCatch(jsonlite::read_json(file.path(rd, "config", "runinfo.json"))$Configuration, error = function(e) list())
+    ts_name <- ri$EcosimTimeseries %||% 0
+    obs <- ""
+    if (!identical(ts_name, 0) && nzchar(as.character(ts_name)))
+      obs <- tryCatch(ewer_timeseries_csv(mt$model_dir, file.path(rd, "timeseries_used.csv"), as.character(ts_name)),
+                      error = function(e) { showNotification(paste("Time series not written:", conditionMessage(e)), type = "warning", duration = 10); "" })
+    else showNotification("This run used no Ecosim time series: DiagnosEwE opens with the run, choose the observations there (or run again with a time-series dataset).", type = "warning", duration = 12)
+    if (!requireNamespace("callr", quietly = TRUE)) return(showNotification("Install the R package callr (install.packages('callr')), or start DiagnosEwE with shiny::runApp('DiagnosEwE').", type = "error", duration = 15))
+    if (is.null(.diag$proc) || !.diag$proc$is_alive()) {
+      .diag$port <- httpuv::randomPort()
+      .diag$proc <- callr::r_bg(function(dir, port) shiny::runApp(dir, port = port, host = "127.0.0.1", launch.browser = FALSE),
+                                args = list(dir = file.path(.repo, "DiagnosEwE"), port = .diag$port), supervise = TRUE)
+      up <- FALSE
+      withProgress(message = "Starting DiagnosEwE", value = 0.2, for (i in 1:60) { Sys.sleep(0.5); incProgress(0.012)
+        up <- isTRUE(tryCatch({ con <- url(sprintf("http://127.0.0.1:%d", .diag$port)); open(con); close(con); TRUE }, error = function(e) FALSE))
+        if (up || !.diag$proc$is_alive()) break })
+      if (!up) return(showNotification("DiagnosEwE did not start: run shiny::runApp('DiagnosEwE') to see why.", type = "error", duration = 15))
+    }
+    has_maps <- length(list.files(file.path(rd, "out"), "^EcospaceMapBiomass-.*\\.asc$", recursive = TRUE)) > 0
+    esp <- if (has_maps) dirname(list.files(file.path(rd, "out"), "^EcospaceMapBiomass-.*\\.asc$", recursive = TRUE, full.names = TRUE)[1]) else ""
+    q <- c(sim = file.path(rd, "out"), obs = obs, esp = esp, tab = "ecosim")
+    session$sendCustomMessage("er_open_url", paste0(sprintf("http://127.0.0.1:%d/?", .diag$port),
+                                                    paste0(names(q), "=", vapply(q, utils::URLencode, "", reserved = TRUE), collapse = "&")))
+  })
   ## step -> year of the Ecospace maps (from the map CSVs)
   .step_year <- function(d) unique(d$spc[, .(step, year)])
   observe({ d <- run_data(input$res_run); req(d)

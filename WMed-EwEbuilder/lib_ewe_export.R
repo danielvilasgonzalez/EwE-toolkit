@@ -162,7 +162,7 @@ ewe_fleet_costs <- function(fleets, cost_file = NULL) {
 }
 
 ## Build the EwE tables (a named list of data.frames, all columns text)
-ewe_tables <- function(wb_path, dec = ",", fleet_cost_file = NULL) {
+ewe_tables <- function(wb_path, dec = ",", fleet_cost_file = NULL, topdown_file = NULL) {
   rd <- function(s) tryCatch(openxlsx::read.xlsx(wb_path, sheet = s, check.names = FALSE, sep.names = " "), error = function(e) NULL)
   fg <- rd("FGs"); if (is.null(fg)) stop("no FGs sheet in ", wb_path)
   fg <- fg[order(fg$FG_num), c("FG_num", "FG_name")]
@@ -170,6 +170,28 @@ ewe_tables <- function(wb_path, dec = ",", fleet_cost_file = NULL) {
   ll <- rd("Ecopath_L"); di <- rd("Ecopath_Di"); fl <- rd("Fleets"); pe <- rd("Pedigree"); tr <- rd("Ecopath_traits")
   g <- function(tab, col) if (!is.null(tab) && col %in% names(tab)) suppressWarnings(as.numeric(tab[[col]][match(fg$FG_num, tab$FG_num)])) else rep(NA_real_, nrow(fg))
   B <- g(bb, "Biomass"); EE <- g(bb, "EE_input"); PB <- g(pq, "PB_FG"); QB <- g(pq, "QB_FG")
+  ## Top-down biomass (Heymans et al. 2016, doi:10.1016/j.ecolmodel.2015.12.007):
+  ## for the groups switched on in topdown_file (FG_name; EE; use; reason),
+  ## B is left blank and EE given, so Ecopath estimates B from predation and
+  ## catch. The survey B stays in the workbook (Ecopath_B) and is listed in
+  ## the check file for comparison. use = FALSE rows are ignored.
+  td_info <- character(0)
+  if (!is.null(topdown_file) && file.exists(topdown_file)) {
+    td <- tryCatch(utils::read.csv(topdown_file, sep = ";", colClasses = "character", fileEncoding = "UTF-8-BOM", check.names = FALSE), error = function(e) NULL)
+    if (!is.null(td) && all(c("FG_name", "EE") %in% names(td))) {
+      on <- if ("use" %in% names(td)) toupper(trimws(td$use)) %in% c("TRUE", "YES", "1", "SI", "S\u00cd") else rep(TRUE, nrow(td))
+      td <- td[on, , drop = FALSE]
+      k <- match(trimws(tolower(td$FG_name)), trimws(tolower(fg$FG_name)))
+      if (any(is.na(k))) td_info <- c(td_info, paste0("WARN   top-down groups not found in the FGs sheet: ", paste(td$FG_name[is.na(k)], collapse = "; ")))
+      ee <- suppressWarnings(as.numeric(sub(",", ".", td$EE, fixed = TRUE)))
+      ok <- !is.na(k) & is.finite(ee) & ee > 0 & ee <= 1
+      if (any(ok)) {
+        td_info <- c(td_info, paste0("INFO   top-down biomass (B blank, EE given; compare the B Ecopath estimates with the survey B): ",
+                                     paste0(fg$FG_num[k[ok]], " ", fg$FG_name[k[ok]], " EE ", ee[ok], " (survey B ", signif(B[k[ok]], 3), ")", collapse = "; ")))
+        B[k[ok]] <- NA; EE[k[ok]] <- ee[ok]
+      }
+    }
+  }
   type <- .ewe_type(fg$FG_name, QB)
   ## Unassimilated consumption: the value 03 wrote (pbqb-traits/ecopath_ready_PB_QB.csv: 0.4
   ## for herbivores), else 0.2; zooplankton 0.4 (Heymans et al. 2016, doi:10.1016/j.ecolmodel.2015.12.007)
@@ -362,16 +384,16 @@ ewe_tables <- function(wb_path, dec = ",", fleet_cost_file = NULL) {
   k <- which(cons)[dsum == 0]; if (length(k)) chk <- c(chk, paste0("ERROR  consumers with an empty diet: ", nm(k)))
   k <- which(cons)[dsum > 0 & abs(dsum - 1) > 0.01]; if (length(k)) chk <- c(chk, paste0("WARN   diets not summing to 1 (import included): ", nm(k)))
   k <- which(type == "detritus" & !is.finite(B)); if (length(k)) chk <- c(chk, paste0("WARN   detritus groups without biomass: ", nm(k)))
-  attr(out, "checks") <- chk
+  attr(out, "checks") <- c(chk, td_info)
   out
 }
 
 ## Write the tables: format "csv" (one file per table), "xlsx" (one workbook,
 ## a sheet per table) or "both". Returns the paths written.
 write_ewe_tables <- function(wb_path, out_dir, model_name = "Western_Mediterranean_Sea", format = c("csv", "xlsx", "both"), dec = ",",
-                             fleet_cost_file = NULL) {
+                             fleet_cost_file = NULL, topdown_file = NULL) {
   format <- match.arg(format)
-  tabs <- ewe_tables(wb_path, dec = if (format == "xlsx") "." else dec, fleet_cost_file = fleet_cost_file)
+  tabs <- ewe_tables(wb_path, dec = if (format == "xlsx") "." else dec, fleet_cost_file = fleet_cost_file, topdown_file = topdown_file)
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   model_name <- gsub("[^A-Za-z0-9_.-]+", "_", model_name)
   paths <- character(0)

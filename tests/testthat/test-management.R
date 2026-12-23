@@ -42,3 +42,24 @@ test_that("a wrong table stops with a plain message", {
   m <- mgmt_read(mdir); m$measures$regulation_id[1] <- "NOT_A_REGULATION"
   expect_error(mgmt_check(m), "unknown regulation_id")
 })
+
+test_that("management areas as ASCII maps: on the model grid, land 0, one map per gear, cover between 0 and 1", {
+  skip_if_not_installed("terra"); skip_if_not_installed("sf"); src()
+  sq <- sf::st_sf(spatial_id = c("A1", "A2"), area_name = c("a", "b"), restricted_gear = c("OTB|PS", "OTB"),
+                  restriction_type = "full prohibition", start_date = "2000-01-01", end_date = c("", "2010-01-01"), legal_reference = "test",
+                  geometry = sf::st_sfc(sf::st_polygon(list(rbind(c(0, 0), c(2, 0), c(2, 2), c(0, 2), c(0, 0)))),
+                                        sf::st_polygon(list(rbind(c(3, 0), c(4, 0), c(4, 1), c(3, 1), c(3, 0)))), crs = 4326))
+  dep <- terra::rast(xmin = -1, xmax = 5, ymin = -1, ymax = 3, resolution = 0.5, crs = "EPSG:4326"); terra::values(dep) <- 100
+  dep[1] <- 0                                                     # one land cell
+  td <- tempfile(); p <- mgmt_ascii(sq, dep, td, "binary", "gear")
+  expect_setequal(basename(p), c("closed_OTB.asc", "closed_PS.asc"))
+  otb <- terra::rast(file.path(td, "closed_OTB.asc")); ps <- terra::rast(file.path(td, "closed_PS.asc"))
+  expect_true(terra::compareGeom(otb, dep, stopOnError = FALSE))
+  expect_equal(sum(terra::values(ps)), 16)                        # 2 x 2 degrees = 16 cells of 0.5
+  expect_equal(sum(terra::values(otb)), 16 + 4)
+  expect_equal(terra::values(otb)[1], 0)                          # land stays 0
+  expect_true(file.exists(file.path(td, "README.txt")))
+  cv <- terra::rast(mgmt_ascii(sq[2, ], 20, tempfile(), "cover", "all", ext = c(-1, 5, -1, 3)))
+  expect_true(all(terra::values(cv) >= 0 & terra::values(cv) <= 1)); expect_gt(max(terra::values(cv)), 0)
+  expect_error(mgmt_ascii(sq[0, ], dep, tempfile()), "No areas")
+})

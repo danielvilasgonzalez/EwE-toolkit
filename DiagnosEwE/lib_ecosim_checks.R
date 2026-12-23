@@ -99,6 +99,15 @@ ecosim_read_pred <- function(dir) {
   rbindlist(lapply(f, function(x) .read_ewe_out(x)[, var := tolower(sub("_annual\\.csv$", "", basename(x), ignore.case = TRUE))]))
 }
 
+## the header of a run's output (EwE writes it with SaveWithHeader): the
+## time-series dataset the run loaded ("-" = none) and its first year
+ecosim_run_header <- function(dir) {
+  f <- list.files(dir, "^(Biomass|Catch)_(annual|monthly)\\.csv$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)[1]
+  if (is.na(f)) return(list())
+  l <- readLines(f, n = 40, warn = FALSE); g <- function(k) { x <- grep(paste0("^\"?", k, "\"?,"), l, value = TRUE)[1]; if (is.na(x)) NA_character_ else gsub('"', "", sub("^[^,]*,", "", x)) }
+  list(time_series = g("TimeSeries"), start_year = suppressWarnings(as.integer(g("StartYear"))), scenario = g("EcosimScenario"), ewe = g("EwEVersion"))
+}
+
 ## the statistics of one series (o, p: matched years, both > 0)
 .fit1 <- function(o, p, relative) {
   n <- length(o); if (n < 2) return(list(n = n))

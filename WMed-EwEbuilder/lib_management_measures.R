@@ -28,6 +28,7 @@
 ##   mgmt_active(m, year)           measures legally applicable in a year
 ##   mgmt_fleets(m, fleets)         which EwE fleets each measure applies to
 ##   mgmt_summary_by_year(m)        measures introduced per year and category
+##   mgmt_ascii(fp, grid, ...)      the footprints on a grid, as ESRI ASCII maps for Ecospace
 ## Nothing here changes model inputs: the outputs are for review.
 
 suppressPackageStartupMessages(library(data.table))
@@ -160,4 +161,69 @@ mgmt_footprints <- function(m, bathy, land, sea, habitat = NULL, simplify_m = 15
                                  legal_reference, geometry_source, geometry_confidence)], msr, by = "measure_id"), reg, by = "regulation_id")
   fp <- merge(fp, as.data.frame(att), by = "spatial_id")
   fp[order(fp$start_date), ]
+}
+
+
+## --- Footprints as ASCII maps for Ecospace ----------------------------------
+## fp: footprints (sf, as read from spatial_footprints.geojson), already
+## filtered. grid: a terra raster giving the grid (e.g. the model's
+## depth_used.asc: then cells with depth 0 = land get 0, as in the EwE base
+## map), or a resolution in arc-minutes with ext = c(xmin, xmax, ymin, ymax).
+##   value "binary": 1 where the cell centre is inside an area, else 0
+##         "cover":  fraction of the cell inside the areas (0-1)
+##   by    "gear": one map per restricted gear (closed to that gear)
+##         "area": one map per area (spatial_id)
+##         "all":  one map, any restriction
+## Writes the maps (and a README) to out_dir and returns their paths.
+mgmt_ascii <- function(fp, grid, out_dir, value = c("binary", "cover"), by = c("gear", "area", "all"),
+                       ext = NULL, decimals = 4) {
+  value <- match.arg(value); by <- match.arg(by)
+  if (!nrow(fp)) stop("No areas selected: change the filters of the map.")
+  s2 <- suppressMessages(sf::sf_use_s2(FALSE)); on.exit(suppressMessages(sf::sf_use_s2(s2)), add = TRUE)   # planar union on lon/lat: some coastal polygons are not valid on the sphere
+  land <- NULL
+  if (inherits(grid, "SpatRaster")) {
+    g <- terra::rast(grid); terra::crs(g) <- "EPSG:4326"
+    land <- grid[[1]] <= 0                                         # EwE base map: depth 0 = land
+  } else {
+    res <- as.numeric(grid) / 60
+    if (is.null(ext)) ext <- as.vector(sf::st_bbox(fp))[c(1, 3, 2, 4)]
+    e <- c(floor(ext[1] / res) * res, ceiling(ext[2] / res) * res, floor(ext[3] / res) * res, ceiling(ext[4] / res) * res)
+    g <- terra::rast(xmin = e[1], xmax = e[2], ymin = e[3], ymax = e[4], resolution = res, crs = "EPSG:4326")
+  }
+  fp <- sf::st_make_valid(sf::st_transform(fp, 4326))
+  split_gear <- function(x) unique(trimws(unlist(strsplit(as.character(x), "|", fixed = TRUE))))
+  groups <- switch(by,
+    all  = list(all_restrictions = seq_len(nrow(fp))),
+    area = stats::setNames(as.list(seq_len(nrow(fp))), fp$spatial_id),
+    gear = { gs <- sort(setdiff(split_gear(fp$restricted_gear), c("", NA)))
+             stats::setNames(lapply(gs, function(k) which(vapply(fp$restricted_gear, function(x) k %in% split_gear(x), TRUE))), paste0("closed_", gs)) })
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  paths <- character(0)
+  for (nm in names(groups)) {
+    u <- suppressMessages(sf::st_union(fp[groups[[nm]], ]))
+    if (any(sf::st_geometry_type(u) == "GEOMETRYCOLLECTION")) u <- sf::st_collection_extract(u, "POLYGON")   # keep the polygons of a mixed union
+    v <- terra::vect(u)
+    r <- if (value == "cover") terra::rasterize(v, g, cover = TRUE, background = 0) else terra::rasterize(v, g, field = 1, background = 0)
+    r <- terra::clamp(r, 0, 1)
+    if (!is.null(land)) r <- terra::mask(terra::ifel(land, 0, r), grid[[1]])   # land 0, NODATA where the base map has none
+    f <- file.path(out_dir, paste0(gsub("[^A-Za-z0-9_.-]+", "_", nm), ".asc"))
+    suppressWarnings(terra::writeRaster(r, f, filetype = "AAIGrid", NAflag = -9999, overwrite = TRUE, datatype = "FLT4S",
+                                        gdal = paste0("DECIMAL_PRECISION=", if (value == "binary") 0 else decimals)))   # GDAL warns about its in-memory copy only
+    unlink(sub("\\.asc$", ".prj", f)); unlink(paste0(f, ".aux.xml"))   # EwE reads the .asc header only
+    paths <- c(paths, f)
+  }
+  info <- c("Fisheries management areas as ESRI ASCII maps (WMed-EwEbuilder, mgmt_ascii)",
+            paste0("Grid: ", terra::ncol(g), " columns x ", terra::nrow(g), " rows, cell ", signif(terra::res(g)[1] * 60, 4), " arc-min, ",
+                   "lower-left corner ", round(terra::xmin(g), 6), " E ", round(terra::ymin(g), 6), " N; WGS84 longitude/latitude.",
+                   if (!is.null(land)) " Same grid as the model's base map; land (depth 0) = 0." else ""),
+            paste0("Values: ", if (value == "binary") "1 = cell centre inside the area(s), 0 = outside." else "fraction of the cell inside the area(s), 0-1."),
+            paste0("One map per ", switch(by, gear = "restricted gear (closed_<gear>: every selected area that bans or limits that gear)",
+                                         area = "area (spatial_id)", all = "selection (any restriction)"), "."),
+            "In Ecospace: an MPA map (cells closed to the fleets you tick per MPA) or a habitat/driver map. Seasonal measures and caps are",
+            "drawn as areas too: check restriction_type below before using a map as a full closure.", "",
+            "Areas included:",
+            paste0("  ", fp$spatial_id, "  ", fp$area_name, " | ", fp$restriction_type, " | gears ", fp$restricted_gear,
+                   " | ", fp$start_date, " to ", ifelse(is.na(fp$end_date) | fp$end_date == "", "in force", fp$end_date), " | ", fp$legal_reference))
+  writeLines(enc2utf8(info), file.path(out_dir, "README.txt"), useBytes = TRUE)
+  paths
 }

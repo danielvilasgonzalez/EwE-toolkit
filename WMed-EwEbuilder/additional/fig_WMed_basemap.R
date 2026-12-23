@@ -422,6 +422,10 @@ sf::sf_use_s2(s2_was_on)
 bbox <- st_bbox(bind_rows(westmed_sf, context_sf))
 pad  <- 0.7
 
+if (!exists("wm_theme_map", mode = "function")) {      # shared figure style of the toolkit
+  .fs <- c(file.path(if (exists("git_dir")) git_dir else ".", "shared", "figure_style.R"), file.path("..", "..", "shared", "figure_style.R"), file.path("shared", "figure_style.R"))
+  .fs <- .fs[file.exists(.fs)][1]; if (is.na(.fs)) stop("shared/figure_style.R not found: run from the repository folder or set git_dir") else source(.fs)
+}
 p <- ggplot() +
   geom_sf(data = coast, fill = "bisque3", color = "grey70", linewidth = 0.2) +
   
@@ -449,9 +453,8 @@ p <- ggplot() +
   
   labs(title = "Western Mediterranean Sea (FAO Subarea 37.1)", x = "Longitude", y = "Latitude") +
   
-  theme_bw(base_size = 12) +
+  wm_theme_map(12, legend = "bottom") +                 # the toolkit's figure style (shared/figure_style.R)
   theme(
-    legend.position = "bottom",
     panel.ontop = TRUE,
     panel.background = element_rect(fill = NA),
     panel.grid.major = element_line(color = alpha("grey50", 0.5), linetype = "dashed", linewidth = 0.3),

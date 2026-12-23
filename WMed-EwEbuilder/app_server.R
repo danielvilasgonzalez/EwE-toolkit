@@ -1833,6 +1833,40 @@ output$dl_mgmt <- downloadHandler(function() paste0("management_measures_", .sta
   f <- list.files(".", recursive = TRUE)
   if (requireNamespace("zip", quietly = TRUE)) zip::zip(file, f) else utils::zip(file, f, flags = "-q")
 })
+## --- Management areas as ASCII maps (management explorer) --------------------
+## Grids: the page's Ecospace grids (their depth_used.asc: same cells as the
+## base map) and plain resolutions over the model area.
+.mg_grids <- function() {
+  g <- list.dirs(.esp_root(), recursive = FALSE)
+  g <- g[file.exists(file.path(g, "depth_used.asc"))]
+  c(stats::setNames(g, paste0("Model grid: ", basename(g))),
+    c("1 arc-min" = "1", "2 arc-min" = "2", "5 arc-min" = "5", "10 arc-min" = "10", "30 arc-min" = "30"))
+}
+observe({ run_state(); ch <- tryCatch(.mg_grids(), error = function(e) c("5 arc-min" = "5"))
+  pick <- if (any(grepl("wmed_10arcmin$", ch))) ch[grepl("wmed_10arcmin$", ch)][1] else ch[1]
+  updateSelectInput(session, "mg_grid", choices = ch, selected = isolate(if (!is.null(input$mg_grid) && input$mg_grid %in% ch) input$mg_grid else pick)) })
+output$dl_mg_asc <- downloadHandler(
+  filename = function() paste0("management_areas_", if (grepl("^[0-9]+$", input$mg_grid %||% "")) paste0(input$mg_grid, "arcmin") else basename(input$mg_grid %||% "grid"),
+                               "_", input$mg_by, "_", .stamp(), ".zip"),
+  content = function(file) {
+    if (!exists("mgmt_ascii", mode = "function")) source("lib_management_measures.R", local = FALSE)
+    f <- file.path(.git_dir, "data", "management_measures", "spatial_footprints.geojson")
+    if (!file.exists(f)) stop("No spatial_footprints.geojson: run make_management_footprints.R first.")
+    fp <- sf::st_read(f, quiet = TRUE)
+    keep <- input$mg_kept
+    if (!is.null(keep)) fp <- fp[fp$spatial_id %in% keep, ]
+    g <- input$mg_grid %||% "5"
+    model_ext <- NULL
+    for (d in list.dirs(.esp_root(), recursive = FALSE)) if (file.exists(file.path(d, "depth_used.asc"))) {
+      model_ext <- as.vector(terra::ext(terra::rast(file.path(d, "depth_used.asc")))); break }
+    grid <- if (dir.exists(g)) terra::rast(file.path(g, "depth_used.asc")) else as.numeric(g)
+    td <- file.path(tempfile("mg_asc_")); on.exit(unlink(td, recursive = TRUE), add = TRUE)
+    withProgress(message = "Drawing the areas on the grid", value = 0.3,
+      p <- mgmt_ascii(fp, grid, td, value = input$mg_val %||% "binary", by = input$mg_by %||% "gear", ext = model_ext))
+    old <- setwd(td); on.exit(setwd(old), add = TRUE)
+    fl <- c(basename(p), "README.txt")
+    if (requireNamespace("zip", quietly = TRUE)) zip::zip(file, fl) else utils::zip(file, fl, flags = "-q")
+  })
 output$dl_workbook <- downloadHandler(function() paste0("ecopath_ecosim_inputs_", .stamp(), ".xlsx"), .send_file(function() .wb_path))
 ## --- Fleet explorer (Results): landings, discards and effort by fleet --------
 .fleet_dat <- reactive({

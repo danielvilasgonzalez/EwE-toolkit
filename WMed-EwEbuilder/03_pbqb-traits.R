@@ -4266,6 +4266,49 @@ if (identical(PHYTO_SOURCE, "copernicus")) tryCatch({
 }, error = function(e) message("[Phytoplankton P/B] PHYTO_SOURCE = 'copernicus' but the Copernicus P/B was not set (", conditionMessage(e), ") - EcoBase P/B kept."))
 
 ## =================================================================
+## FG-level P/B and Q/B from published Mediterranean Ecopath models
+## =================================================================
+## pbqb_reference_tables/fg_pbqb_literature_override.csv (FG_name; PB; QB;
+## source; note): replaces the P/B and Q/B of the FGs listed, in
+## Ecopath_PBQB and PB_QB.csv. Used where the empirical equations give
+## values far from every regional model, e.g. cephalopods (short-lived,
+## fast-growing: Brey 1999 / Tumbiolo & Downing 1994 with Q/P = 3 gave
+## P/B 0.4-0.6, against 1.7-3.2 in Mediterranean models). The P/B of these
+## models is total mortality (fishing included), so it is not raised by F
+## here. Empty or missing file: nothing changes.
+tryCatch({
+  .ov_path <- file.path(PBQB_REFERENCE_DIR, "fg_pbqb_literature_override.csv")
+  if (!file.exists(.ov_path)) stop("no ", basename(.ov_path), " - nothing to apply")
+  .ov <- fread(.ov_path, sep = ";", colClasses = "character", encoding = "UTF-8")
+  .numc <- function(x) suppressWarnings(as.numeric(gsub(",", ".", x, fixed = TRUE)))
+  .ov[, `:=`(PB = .numc(PB), QB = .numc(QB), key = trimws(tolower(FG_name)))]
+  .ov <- .ov[nzchar(key) & (is.finite(PB) | is.finite(QB))]
+  if (!nrow(.ov)) stop(basename(.ov_path), " has no rows with P/B or Q/B")
+  .apply_ov <- function(d) {
+    .m <- match(trimws(tolower(d$FG_name)), .ov$key); .h <- which(!is.na(.m))
+    for (i in .h) { o <- .ov[.m[i]]
+      if (is.finite(o$PB)) { set(d, i, "PB_FG", o$PB); if ("PB_source" %in% names(d)) set(d, i, "PB_source", paste0("Published model: ", o$source)) }
+      if (is.finite(o$QB)) { set(d, i, "QB_FG", o$QB); if ("QB_source" %in% names(d)) set(d, i, "QB_source", paste0("Published model: ", o$source)) }
+    }
+    list(d = d, hit = d$FG_name[.h])
+  }
+  .pq <- as.data.table(openxlsx::read.xlsx(ECOPATH_WORKBOOK_PATH, sheet = "Ecopath_PBQB", check.names = FALSE, sep.names = " "))
+  .before <- .pq[, .(FG_name, PB_old = PB_FG, QB_old = QB_FG)]
+  .r <- .apply_ov(.pq)
+  .miss <- setdiff(.ov$FG_name, .r$hit)
+  if (length(.miss)) message("[P/B Q/B override] FG name(s) not in Ecopath_PBQB (check spelling): ", paste(.miss, collapse = "; "))
+  upsert_workbook_sheets(list(Ecopath_PBQB = .r$d), ECOPATH_WORKBOOK_PATH)
+  .pqc <- file.path(csv_out_dir, "PB_QB.csv")
+  if (file.exists(.pqc)) fwrite(.apply_ov(fread(.pqc))$d, .pqc)
+  .log <- merge(.before[FG_name %in% .r$hit], .r$d[FG_name %in% .r$hit, .(FG_name, PB_new = PB_FG, QB_new = QB_FG)], by = "FG_name")
+  .log[, key := trimws(tolower(FG_name))]
+  .log <- merge(.log, .ov[, .(key, source, note)], by = "key", all.x = TRUE)[, key := NULL]
+  fwrite(.log, file.path(csv_out_dir, "pbqb_literature_override_applied.csv"))
+  message("[P/B Q/B override] ", length(.r$hit), " FG(s) set from published models (pbqb_literature_override_applied.csv): ",
+          paste0(.log$FG_name, " P/B ", signif(.log$PB_old, 3), " -> ", .log$PB_new, ", Q/B ", signif(.log$QB_old, 3), " -> ", .log$QB_new, collapse = "; "))
+}, error = function(e) message("[P/B Q/B override] not applied: ", conditionMessage(e)))
+
+## =================================================================
 ## Total pipeline runtime
 ## =================================================================
 elapsed <- Sys.time() - PIPELINE_START_TIME

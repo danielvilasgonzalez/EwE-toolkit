@@ -485,3 +485,49 @@ ewer_read_asc <- function(f) {
   m[!is.finite(m) | m <= -9998] <- NA                  # NODATA (-9999)
   data.table(x = x0 + (rep(seq_len(nc), each = nr) - 0.5) * cs, y = y0 + (nr - rep(seq_len(nr), nc) + 0.5) * cs, value = as.vector(m))
 }
+
+## --- The model's Ecosim time series as a CSV (for DiagnosEwE) ---------------
+## Writes the reference series stored in the model file (.eiixml tables
+## EcosimTimeSeries*) in EwE's own time-series CSV layout (rows Title, Type,
+## Weight, Pool code, then one row per year), so DiagnosEwE fits the run
+## against the very series EwE used. As in EwE, a value of 0 or below is "no
+## data" (written blank). Pool code = the group's number in the model (its
+## position, as in the run's output files), not its database ID. Fleet series
+## (effort) carry the fleet number in Fleet code. dataset: its name; NULL =
+## the first. Returns the file.
+EWER_TS_TYPES <- c(`0` = "Relative biomass", `1` = "Absolute biomass", `2` = "Total mortality", `3` = "Fishing effort",
+                   `4` = "Fishing mortality", `5` = "Constant total mortality", `6` = "Catches", `7` = "Average weight",
+                   `61` = "Catches (forcing)", `-1` = "Not used")
+ewer_timeseries_csv <- function(model_dir, file, dataset = NULL) {
+  f <- if (grepl("\\.eiixml$", model_dir)) model_dir else list.files(model_dir, "\\.eiixml$", full.names = TRUE)[1]
+  if (is.na(f)) stop("No .eiixml model file in ", model_dir)
+  txt <- paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  ts <- .ewer_table(txt, "EcosimTimeSeries"); ds <- .ewer_table(txt, "EcosimTimeSeriesDataset")
+  if (!nrow(ts) || !nrow(ds)) stop("The model has no Ecosim time series")
+  d <- if (is.null(dataset) || !nzchar(dataset)) ds[1] else ds[DatasetName == dataset]
+  if (!nrow(d)) stop("No time-series dataset '", dataset, "' in the model (", paste(ds$DatasetName, collapse = ", "), ")")
+  if (!identical(as.integer(d$DataInterval[1]), 0L)) stop("Only annual time series (DataInterval 0) are written; this dataset has interval ", d$DataInterval[1])
+  ts <- ts[DatasetID == d$DatasetID[1]][order(as.integer(Sequence))]
+  grp <- .ewer_table(txt, "EcopathGroup"); flt <- .ewer_table(txt, "EcopathFleet")
+  tg <- .ewer_table(txt, "EcosimTimeSeriesGroup"); tf <- .ewer_table(txt, "EcosimTimeSeriesFleet")
+  gseq <- function(id) grp$Sequence[match(id, grp$GroupID)]; gname <- function(id) grp$GroupName[match(id, grp$GroupID)]
+  fseq <- function(id) flt$Sequence[match(id, flt$FleetID)]
+  yrs <- as.integer(d$FirstYear[1]) + seq_len(as.integer(d$NumPoints[1])) - 1L
+  cols <- lapply(seq_len(nrow(ts)), function(i) {
+    id <- ts$TimeSeriesID[i]
+    g <- c(tg$GroupID[tg$TimeSeriesID == id], tf$GroupID[tf$TimeSeriesID == id & nzchar(tf$GroupID)])[1]
+    fl <- tf$FleetID[tf$TimeSeriesID == id][1]
+    v <- suppressWarnings(as.numeric(strsplit(trimws(ts$TimeValues[i]), "\\s+")[[1]]))
+    v <- c(v, rep(NA, length(yrs)))[seq_along(yrs)]
+    v[!is.finite(v) | v <= 0] <- NA
+    c(ts$DatName[i], EWER_TS_TYPES[ts$DatType[i]] %||% paste("type", ts$DatType[i]),
+      if (nzchar(ts$WtType[i] %||% "")) ts$WtType[i] else "1",
+      if (!is.na(g)) paste0(gseq(g), " ", gname(g)) else "", if (!is.na(fl)) fseq(fl) else "",
+      ifelse(is.na(v), "", format(v, scientific = FALSE, trim = TRUE, drop0trailing = TRUE)))
+  })
+  m <- cbind(c("Title", "Type", "Weight", "Pool code", "Fleet code", as.character(yrs)), do.call(cbind, cols))
+  num_rows <- c(3, 6:nrow(m)); m[num_rows, -1] <- gsub(".", ",", m[num_rows, -1], fixed = TRUE)   # decimal comma in weights and values only
+  dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
+  writeLines(apply(m, 1, function(r) paste(ifelse(grepl("[;\"]", r), paste0("\"", gsub("\"", "\"\"", r), "\""), r), collapse = ";")), file, useBytes = TRUE)
+  file
+}

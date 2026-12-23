@@ -526,6 +526,12 @@ tagList(
                                  tags$option(value = "habitat", "habitat (seagrass)")))),
         tags$div(id = "wm-mgmt-map", style = "height: 540px; border-radius: 6px; border: 1px solid #c7d3dc; background: #dbe8f1;"),
         tags$div(id = "wm-mgmt-info", class = "wm-help mt-1"),
+        tags$div(class = "d-flex flex-wrap gap-3 align-items-end mt-2",
+          tags$div(selectInput("mg_grid", "Grid of the maps", choices = c("Model grid" = ""), width = "260px")),
+          tags$div(selectInput("mg_val", "Cell value", c("1 inside / 0 outside (cell centre)" = "binary", "Fraction of the cell inside" = "cover"), width = "250px")),
+          tags$div(selectInput("mg_by", "One map per", c("Gear (closed to that gear)" = "gear", "Area" = "area", "Selection (any restriction)" = "all"), width = "230px")),
+          tags$div(downloadButton("dl_mg_asc", "Areas shown as ASCII maps (.zip)", class = "btn-sm btn-outline-primary mb-3"))),
+        tags$div(class = "wm-help", "The maps hold the areas shown on the map above (years, country, gear and restriction filters). On the model grid they line up with the Ecospace base map (land = 0); use them as MPA maps in Ecospace. Seasonal closures and caps are drawn as areas too: the README in the zip lists each area with its restriction type."),
         tags$div(class = "wm-help", "Solid outline: permanent; dashed: seasonal (months set by each country). Areas are drawn from the rules of each act on the coastline (Natural Earth, simplified) and the EMODnet 1 arc-min bathymetry, inside GSAs 1-11; legal coordinates where the act gives them (Gulf of Lion FRA). Seagrass from the habitat map of the model (EUSeaMap modelled habitats): present-day extent, also for earlier years. Areas overlap: the sum of areas is not the protected area. Update after editing the tables: source(\"WMed-EwEbuilder/make_management_footprints.R\"). Download all tables: Results card, Management measures (.zip)."))),
     tags$details(class = "card mb-3", id = "wm-fg-explorer",
       tags$summary(class = "card-header py-2", tags$strong("FG explorer")),
@@ -710,13 +716,14 @@ tagList(
     if (!map) return;
     var r = yrs(); document.getElementById('mg_year_lab').textContent = r[0] === r[1] ? String(r[0]) : r[0] + '\u2013' + r[1];
     if (layer) map.removeLayer(layer);
-    var n = 0, area = 0;
+    var n = 0, area = 0, ids = [];
     layer = L.geoJSON(data, {
-      filter: function (f) { var k = keep(f.properties); if (k) { n++; area += +f.properties.area_km2 || 0; } return k; },
+      filter: function (f) { var k = keep(f.properties); if (k) { n++; area += +f.properties.area_km2 || 0; ids.push(f.properties.spatial_id); } return k; },
       style: function (f) { var s = STY[kind(f.properties)]; return { color: s.color, weight: 1.6, dashArray: s.dash, fillColor: s.color, fillOpacity: 0.25 }; },
       onEachFeature: function (f, l) { l.bindPopup(popup(f.properties), { maxWidth: 360 });
         l.bindTooltip(esc(f.properties.area_name), { sticky: true }); }
     }).addTo(map);
+    if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('mg_kept', ids.length ? ids : ['none'], { priority: 'event' });
     document.getElementById('wm-mgmt-info').textContent = n + ' area(s) shown' + (n ? ' (overlapping; listed areas sum to ' + Math.round(area).toLocaleString() + ' km\u00b2, not the protected area)' : '') + '.';
     var c = document.getElementById('mg_country').value;
     if (ctry) ctry.setStyle(function (f) { var on = c && f.properties.iso2 === c;
