@@ -16,15 +16,21 @@ WMed-EwEbuilder turns survey, fisheries, literature and ocean-model data into th
 
 ## The other tools
 
-| | Tool | What it does |
-|---|---|---|
-| <img src="WMed-EwEbuilder/images/dietminer_icon.png" alt="" height="40"> | [**DietMiner**](DietMiner/README.md) | Diets of marine organisms from the scientific and grey literature: checks what the diet database holds, finds new papers, reads their diet data with AI, validates it and adds it to the database |
-| <img src="WMed-EwEbuilder/images/ecospacerunner_icon.png" alt="" height="40"> | [**EcospaceRunner**](EcospaceRunner/README.md) | Ecospace simulations in space and time under different parameter configurations: single runs, batches, maps and comparisons |
-| <img src="WMed-EwEbuilder/images/diagnosewe_icon.png" alt="" height="40"> | [**DiagnosEwE**](DiagnosEwE/README.md) *(planned)* | Validation of Ecopath, Ecosim and Ecospace results against the data |
+<a href="DietMiner/README.md"><img src="WMed-EwEbuilder/images/dietminer_logo.png" alt="DietMiner" width="420"></a>
+
+Diets of marine organisms from the scientific and grey literature: checks what the diet database holds, finds new papers, reads their diet data with AI, validates it and adds it to the database. [Read more: DietMiner README](DietMiner/README.md)
+
+<a href="EcospaceRunner/README.md"><img src="WMed-EwEbuilder/images/ecospacerunner_logo.png" alt="EcospaceRunner" width="420"></a>
+
+Ecospace simulations in space and time under different parameter configurations: single runs, batches, maps and comparisons. [Read more: EcospaceRunner README](EcospaceRunner/README.md)
+
+<a href="DiagnosEwE/README.md"><img src="WMed-EwEbuilder/images/diagnosewe_logo.png" alt="DiagnosEwE" width="420"></a>
+
+Diagnostics of Ecopath, Ecosim and Ecospace models. Available now for Ecopath: flags for each group, PREBAL checks across trophic levels, ecotrophic efficiency and what drives it, and a report. Ecosim and Ecospace come next. [Read more: DiagnosEwE README](DiagnosEwE/README.md)
 
 ## How they connect
 
-WMed-EwEbuilder writes the inputs (workbook, EwE import files, driver maps, response functions) to the output folder. EcospaceRunner runs Ecospace with those driver maps and response functions. DietMiner adds diet records to the diet database that WMed-EwEbuilder reads for the diet matrix. DiagnosEwE will check the results of the runs against the data.
+WMed-EwEbuilder writes the inputs (workbook, EwE import files, driver maps, response functions) to the output folder. EcospaceRunner runs Ecospace with those driver maps and response functions. DietMiner adds diet records to the diet database that WMed-EwEbuilder reads for the diet matrix. DiagnosEwE checks the Ecopath model that WMed-EwEbuilder writes (or any EwE model exported to CSV) before balancing.
 
 All tools find the three folders (this repository, the shared data folder, the output folder) with `WMed-EwEbuilder/wmed_paths.R`, and share the common grids (`grids/`, made by `WMed-EwEbuilder/05g_common_grids.R`) so driver maps and Ecospace outputs line up between projects.
 
