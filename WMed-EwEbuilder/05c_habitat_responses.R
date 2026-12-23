@@ -320,7 +320,7 @@ if (!length(funs)) {
                                                                   hd$base_map[1], "; tallest bar = 1).") else "Blue: AquaMaps response function per FG.") +
       wm_theme(base_size = 14) + ggplot2::theme(legend.position = "top", plot.caption = ggplot2::element_text(hjust = 0, size = 11), strip.text = ggplot2::element_text(size = 9))
     nr <- ceiling(uniqueN(p$lab) / 6)
-    ggplot2::ggsave(file.path(resp_dir, paste0("ecospace_response_", drv, ".png")), g, width = 18, height = 2.4 * nr + 1.5, dpi = 150, limitsize = FALSE)
+    (if (exists("wm_save", mode = "function")) ggsave else ggplot2::ggsave)(file.path(resp_dir, paste0("ecospace_response_", drv, ".png")), g, width = 18, height = 2.4 * nr + 1.5, dpi = 150, limitsize = FALSE)
   }, error = function(e) .hr_msg("plot ", drv, ": ", conditionMessage(e)))
   .hr_msg(nrow(F), " response functions (", paste0(F[, .N, by = Source][, paste(Source, N)], collapse = ", "), ") for ",
           uniqueN(F$FG_num), " FGs -> ", resp_dir)

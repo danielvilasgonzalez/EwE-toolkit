@@ -30,7 +30,8 @@ Read this before working in the repository.
 - Never put API keys or credentials (Claude, Scopus, Copernicus) in code, logs or outputs.
 - Never put content of the group's internal diet database (`Database_diets_FINAL.accdb`)
   in the repository or in shareable outputs; use the example tables.
-- MAPAMED data (CC BY-NC-SA) stays in pCloud, not in this EUPL repository.
+- MAPAMED (CC BY-NC-SA) and WDPA (Protected Planet terms) data stay in pCloud
+  (`data/Complementary data/protected_areas/`), never in this EUPL repository.
 - Ecopath, Ecosim and Ecospace calculations must follow EwE's own definitions
   (Christensen & Walters 2004; Heymans et al. 2016); files written for EwE follow
   EwE's own export and import layouts.

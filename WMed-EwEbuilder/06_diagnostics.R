@@ -728,7 +728,7 @@ fwrite(bio_cmp, file.path(csv_out_dir, "biomass_vs_old_model_REVIEW.csv"))
     geom_text(data = d[is.na(flag)], aes(x = x_rat, y = label, label = ifelse(is.na(ratio), "", paste0("x", signif(ratio, 2)))), size = 2.1, hjust = 1) +
     geom_text(data = d[!is.na(flag)], aes(x = x_rat, y = label, label = paste0("x", signif(ratio, 2)), colour = flag), size = 2.3, hjust = 1, fontface = "bold", show.legend = FALSE) +
     annotate("text", x = c(x_old, x_new, x_rat), y = Inf, label = c("old", "new", "new/old"), vjust = -0.4, hjust = 1, size = 2.4, fontface = "bold") +
-    scale_x_log10() + coord_cartesian(clip = "off") +
+    scale_x_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + coord_cartesian(clip = "off") +
     scale_colour_manual(values = setNames(c("grey40", "firebrick", "#b2182b", "#2166ac"), c("Old WMed 1995 model", "New pipeline", hi_lab, lo_lab)),
                         breaks = c("Old WMed 1995 model", "New pipeline")) +
     scale_fill_manual(values = setNames(c("#f4a582", "#92c5de"), c(hi_lab, lo_lab)), drop = FALSE, name = NULL) +
@@ -770,7 +770,7 @@ p_comparison <- tryCatch({
     geom_abline(slope = 1, intercept = log10(VALIDATION_RATIO_HIGH), linetype = "dashed", colour = "grey70") +
     geom_abline(slope = 1, intercept = log10(VALIDATION_RATIO_LOW), linetype = "dashed", colour = "grey70") +
     geom_point(size = 1.8, alpha = 0.85) + lab_layer +
-    scale_x_log10() + scale_y_log10() +
+    scale_x_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + scale_y_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) +
     facet_wrap(~metric, scales = "free") +
     scale_color_manual(values = c("Within review range" = "grey30", "Large deviation - review" = "firebrick",
                                   "Old was zero, new is nonzero" = "darkorange")) +
@@ -874,7 +874,7 @@ validation_plots[["02_pbqb_plausibility"]] <- tryCatch({
     geom_abline(slope = 1, intercept = log10(1/0.05), linetype = "dotted", colour = "grey60") +   # P/Q = 0.05 (bottom of typical band)
     geom_abline(slope = 1, intercept = log10(1/0.3), linetype = "dotted", colour = "grey60") +    # P/Q = 0.3 (top of typical band)
     geom_point(size = 2, alpha = 0.8) + .lab_layer +
-    scale_x_log10() + scale_y_log10() +
+    scale_x_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + scale_y_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) +
     scale_color_manual(values = c("Plausible" = "grey30", "Outside typical 0.05-0.3 P/Q range - review" = "darkorange",
                                   "IMPOSSIBLE (PB_FG <= 0)" = "firebrick", "IMPOSSIBLE (QB_FG <= 0)" = "firebrick",
                                   "IMPOSSIBLE (QB_FG <= PB_FG, i.e. P/Q >= 1 - a group cannot out-produce what it eats)" = "firebrick")) +
@@ -932,7 +932,7 @@ validation_plots[["05_ecobase_fallback_plausibility"]] <- tryCatch({
   d[, FG_num := factor(FG_num, levels = FG_num[order(Biomass_t_km2)])]
   ggplot(d, aes(x = Biomass_t_km2, y = FG_num, colour = plausible)) +
     geom_point(size = 2) +
-    scale_x_log10() +
+    scale_x_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) +
     scale_color_manual(values = c("TRUE" = "grey30", "FALSE" = "firebrick", "Not checked" = "steelblue")) +
     labs(title = "EcoBase biomass evaluation - reference only, NOT incorporated into Ecopath_B",
          subtitle = "EcoBase is evaluated for context but never applied to Ecopath_B - a human decides whether to add a real cited row",
@@ -1438,7 +1438,7 @@ validation_plots[["12d_F_catch_vs_biomass"]] <- tryCatch({
   dl <- melt(y, id.vars = c("FG", "Year", "B_from"), measure.vars = c("Catch", "Biomass"), variable.name = "what", value.name = "t_km2")
   ggplot(dl[t_km2 > 0], aes(Year, t_km2, colour = what)) + geom_line(linewidth = 0.6) +
     geom_point(data = dl[t_km2 > 0 & what == "Biomass" & B_from == "Ecopath B"], size = 0.8, shape = 1) +
-    scale_y_log10() + facet_wrap(~ FG, scales = "free_y", ncol = 3, labeller = labeller(FG = label_wrap_gen(30))) +
+    scale_y_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + facet_wrap(~ FG, scales = "free_y", ncol = 3, labeller = labeller(FG = label_wrap_gen(30))) +
     scale_colour_manual(values = c(Catch = "#d73027", Biomass = "#1f77b4")) +
     labs(title = "Catch and biomass behind F, by year",
          subtitle = paste0("t/km2, log scale; the gap between the lines is F (catch above biomass: F > 1). ",
@@ -1680,7 +1680,7 @@ other_cmp <- tryCatch({
 validation_plots[["14_unsurveyed_fg_vs_other_models"]] <- tryCatch({
   if (is.null(other_cmp) || !nrow(other_cmp)) stop("no values")
   d <- copy(other_cmp)[, lab := paste0(model, fifelse(is.finite(area_km2), paste0(" (", format(round(area_km2), big.mark = ","), " km2)"), ""))]
-  ggplot(d, aes(B, FG_name, colour = lab)) + geom_point(size = 2) + scale_x_log10() +
+  ggplot(d, aes(B, FG_name, colour = lab)) + geom_point(size = 2) + scale_x_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) +
     labs(title = "Unsurveyed FGs: this model vs other Mediterranean EwE models",
          subtitle = "t WW/km2 of each model's own area (log scale) - a small coastal model has more seagrass/coastal FGs per km2; see unsurveyed_fg_vs_other_models_REVIEW.csv",
          x = "Biomass (t WW/km2, log)", y = NULL, colour = NULL) + wm_theme(base_size = 7) + theme(legend.position = "bottom")
@@ -1764,7 +1764,7 @@ validation_plots[["15_prebal"]] <- tryCatch({
     (if (requireNamespace("ggrepel", quietly = TRUE)) ggrepel::geom_text_repel(data = d[flag == TRUE], aes(label = FG_name), size = 2.2, colour = "firebrick", min.segment.length = 0)
      else geom_text(data = d[flag == TRUE], aes(label = FG_name), size = 2.2, vjust = -0.7, colour = "firebrick", check_overlap = TRUE)) +
     geom_text(data = sl, aes(x = -Inf, y = Inf, label = txt), hjust = -0.1, vjust = 1.5, size = 2.6, inherit.aes = FALSE) +
-    scale_y_log10() + facet_wrap(~ panel, scales = "free_y", ncol = 3) +
+    scale_y_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + facet_wrap(~ panel, scales = "free_y", ncol = 3) +
     scale_colour_manual(values = c(`FALSE` = "grey30", `TRUE` = "firebrick"), labels = c("within 2 SD", "> 2 SD from line")) +
     labs(title = "PREBAL: biomass, P/B and Q/B against trophic level (before balancing)",
          subtitle = "Log scale. Line = linear fit of log10(value) on TL. Expect a steady decline with TL; red groups are > 2 SD from the line (prebal_REVIEW.csv)",
@@ -2075,7 +2075,7 @@ for (.rf in .ref_files) local({
       geom_abline(slope = 1, intercept = log10(2), linetype = "dashed", colour = "grey70") +
       geom_abline(slope = 1, intercept = log10(0.5), linetype = "dashed", colour = "grey70") +
       geom_point(size = 1.8, alpha = 0.85) + lab_layer +
-      scale_x_log10() + scale_y_log10() + facet_wrap(~ metric, scales = "free") +
+      scale_x_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + scale_y_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + facet_wrap(~ metric, scales = "free") +
       scale_colour_manual(values = c(`FALSE` = "grey30", `TRUE` = "firebrick"), labels = c(`FALSE` = "within 0.5-2x", `TRUE` = "outside 0.5-2x"), name = NULL) +
       labs(title = paste0("This model vs ", mdl, ": biomass, P/B and Q/B by FG"),
            subtitle = "Log scales. Line = equal values, dashed = 2x and 0.5x. Biomass is t/km2 of each model's own area (reference_model_*_comparison_REVIEW.csv)",
@@ -2211,7 +2211,7 @@ validation_plots[["15b_prebal_outliers_vs_other_models"]] <- tryCatch({
   ggplot(pd, aes(value, row, colour = source, shape = source == "This model")) +
     geom_line(aes(group = row), colour = "grey80") +
     geom_point(size = 2.4, alpha = 0.9) +
-    scale_x_log10() + facet_wrap(~ panel, scales = "free", ncol = 3) +
+    scale_x_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + facet_wrap(~ panel, scales = "free", ncol = 3) +
     scale_colour_manual(values = pal, name = NULL) + scale_shape_manual(values = c(`TRUE` = 17, `FALSE` = 16), guide = "none") +
     labs(title = "PREBAL outliers: this model's value next to other models",
          subtitle = "Groups > 2 SD from the PREBAL line. Close to the others = the group is like that; far from all of them = check the value (prebal_outliers_vs_other_models_REVIEW.csv)",
@@ -2286,7 +2286,7 @@ validation_plots[["15c_multistanza_vs_other_models"]] <- tryCatch({
   ggplot(pd, aes(value, row, colour = source, shape = grepl("^This model", source))) +
     geom_line(aes(group = row), colour = "grey80") +
     geom_point(size = 2.6, alpha = 0.9) +
-    scale_x_log10() + facet_wrap(~ panel, scales = "free_x", ncol = 3) +
+    scale_x_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + facet_wrap(~ panel, scales = "free_x", ncol = 3) +
     scale_colour_manual(values = pal, name = NULL) + scale_shape_manual(values = c(`TRUE` = 17, `FALSE` = 16), guide = "none") +
     guides(colour = guide_legend(nrow = 2)) +
     labs(title = "Multistanza groups: this model next to the 1995 Western Med model, the reference models and EcoBase",

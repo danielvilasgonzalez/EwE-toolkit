@@ -1845,6 +1845,22 @@ output$dl_mgmt <- downloadHandler(function() paste0("management_measures_", .sta
 observe({ run_state(); ch <- tryCatch(.mg_grids(), error = function(e) c("5 arc-min" = "5"))
   pick <- if (any(grepl("wmed_10arcmin$", ch))) ch[grepl("wmed_10arcmin$", ch)][1] else ch[1]
   updateSelectInput(session, "mg_grid", choices = ch, selected = isolate(if (!is.null(input$mg_grid) && input$mg_grid %in% ch) input$mg_grid else pick)) })
+## Marine protected areas (WDPA, MAPAMED; pCloud data/Complementary data/
+## protected_areas/): clipped to the model area by mgmt_protected_areas(), again
+## when a download there is newer than the clipped file; sent to the map.
+.pa_dir <- if (!is.na(.pcloud_dir)) file.path(.pcloud_dir, "data", "Complementary data", "protected_areas") else NA_character_
+.pa_file <- if (!is.na(.pa_dir)) file.path(.pa_dir, "protected_areas_westmed.geojson") else NA_character_
+.pa_read <- function() {
+  if (is.na(.pa_dir) || !dir.exists(.pa_dir)) return(NULL)
+  raw <- list.files(.pa_dir, "\\.(shp|gpkg)$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
+  if (length(raw) && (!file.exists(.pa_file) || max(file.mtime(raw)) > file.mtime(.pa_file))) {
+    if (!exists("mgmt_protected_areas", mode = "function")) source("lib_management_measures.R", local = FALSE)
+    tryCatch(mgmt_protected_areas(.pa_dir, .pa_file), error = function(e) message("[Protected areas] ", conditionMessage(e)))
+  }
+  if (file.exists(.pa_file)) .pa_file else NULL
+}
+local({ f <- tryCatch(.pa_read(), error = function(e) NULL)
+  session$sendCustomMessage("wm_pa_geojson", if (is.null(f)) "null" else paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "")) })
 output$dl_mg_asc <- downloadHandler(
   filename = function() paste0("management_areas_", if (grepl("^[0-9]+$", input$mg_grid %||% "")) paste0(input$mg_grid, "arcmin") else basename(input$mg_grid %||% "grid"),
                                "_", input$mg_by, "_", .stamp(), ".zip"),
@@ -1855,6 +1871,17 @@ output$dl_mg_asc <- downloadHandler(
     fp <- sf::st_read(f, quiet = TRUE)
     keep <- input$mg_kept
     if (!is.null(keep)) fp <- fp[fp$spatial_id %in% keep, ]
+    pa_keep <- input$mg_pa_kept                                       # protected areas shown on the map
+    if (length(pa_keep) && !identical(pa_keep, "none") && !is.null(f2 <- .pa_read())) {
+      pa <- sf::st_read(f2, quiet = TRUE); pa <- pa[pa$pa_id %in% pa_keep, ]
+      if (nrow(pa)) {
+        pa <- sf::st_sf(spatial_id = gsub("[^A-Za-z0-9]+", "_", pa$pa_id), area_name = pa$name, restricted_gear = "",
+                        restriction_type = paste0("protected area: ", pa$designation, " (IUCN ", pa$iucn, ", no-take: ", pa$no_take, ")"),
+                        start_date = as.character(pa$status_year), end_date = "", legal_reference = paste(pa$source, pa$pa_id),
+                        geometry = sf::st_geometry(pa))
+        fp <- if (nrow(fp)) rbind(fp[, names(pa)], pa) else pa
+      }
+    }
     g <- input$mg_grid %||% "5"
     model_ext <- NULL
     for (d in list.dirs(.esp_root(), recursive = FALSE)) if (file.exists(file.path(d, "depth_used.asc"))) {
@@ -2800,7 +2827,7 @@ observeEvent(list(input$fg_explore, .sp_series_fg()), {
     ggplot2::scale_colour_manual(values = grDevices::hcl.colors(length(sel), "Dark 3"), name = NULL, drop = FALSE) +
     th + ggplot2::labs(title = "Species biomass", subtitle = paste0("Surveys (MEDITS, MEDIAS), with q", if (logy) "; log scale, years at 0 not shown" else "", "\nPoint the mouse at a year for the values"),
                        x = NULL, y = "t/km\u00b2")
-  if (logy) p <- p + ggplot2::scale_y_log10()
+  if (logy) p <- p + ggplot2::scale_y_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver())
   list(p = p, d = data.frame(Year = x$Year, value = x$mean_density, series = as.character(x$ScientificName), raw = x$mean_density), share = FALSE)
 })
 output$fg_explore_sp_plot <- renderPlot(.sp_panel()$p, res = 96)

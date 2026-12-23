@@ -81,10 +81,84 @@ wm_diverging <- function(name = NULL, midpoint = 0, limit = NULL, aesthetics = "
                                 oob = scales::squish, aesthetics = aesthetics, ...)
 }
 
+
+## --- Fitting a figure to its size ------------------------------------------
+## Plain numbers on log axes (0.001, 10, 1,000), never 1e-03
+wm_lab_log <- function(x) ifelse(is.na(x), NA_character_, formatC(x, format = "fg", digits = 3, big.mark = ",", drop0trailing = TRUE))
+
+## Wrap a long title, subtitle and caption to the width of the saved figure,
+## so no text runs past the edge (characters per line from the font size:
+## an average character is about half the font size wide).
+.wm_wrap <- function(x, width_in, size_pt) {
+  if (is.null(x) || !is.character(x) || !length(x) || is.na(x)) return(x)
+  n <- max(20, floor(width_in * 72 / (0.52 * size_pt)))
+  paste(vapply(strsplit(x, "\n", fixed = TRUE)[[1]], function(l) paste(strwrap(l, n), collapse = "\n"), ""), collapse = "\n")
+}
+wm_fit_text <- function(p, width_in) {
+  th <- ggplot2::theme_get() + (if (inherits(p, "ggplot")) p$theme else NULL)
+  s <- tryCatch(th$text$size, error = function(e) NULL) %||% 10
+  rel <- function(el, d) { v <- tryCatch(th[[el]]$size, error = function(e) NULL); if (is.numeric(v)) v else if (inherits(v, "rel")) s * as.numeric(v) else s + d }
+  wrap_labels <- function(lab) {
+    lab$title <- .wm_wrap(lab$title, width_in, rel("plot.title", 0))
+    lab$subtitle <- .wm_wrap(lab$subtitle, width_in, rel("plot.subtitle", -1))
+    lab$caption <- .wm_wrap(lab$caption, width_in, rel("plot.caption", -1))
+    lab
+  }
+  if (inherits(p, "patchwork") && !is.null(p$patches$annotation)) p$patches$annotation <- wrap_labels(p$patches$annotation)
+  if (inherits(p, "ggplot")) p$labels <- wrap_labels(p$labels)
+  p
+}
+## A colour bar below or above the plot gets room for its labels
+wm_fit_colourbar <- function(p, width_in) {
+  if (!inherits(p, "ggplot") || inherits(p, "patchwork")) return(p)
+  th <- ggplot2::theme_get() + p$theme
+  pos <- tryCatch(th$legend.position, error = function(e) "right")
+  if (!is.character(pos) || !pos %in% c("bottom", "top")) return(p)
+  b <- tryCatch(ggplot2::ggplot_build(p), error = function(e) NULL); if (is.null(b)) return(p)
+  for (a in c("fill", "colour")) {
+    sc <- b$plot$scales$get_scales(a)
+    if (!is.null(sc) && inherits(sc, "ScaleContinuous") && !identical(sc$guide, "none") && !inherits(sc$guide, "Guide")) {
+      g <- ggplot2::guide_colourbar(barwidth = grid::unit(min(4, 0.4 * width_in), "in"), barheight = grid::unit(0.14, "in"), title.vjust = 0.8)
+      p <- p + do.call(ggplot2::guides, stats::setNames(list(g), a))
+    } else if (!is.null(sc) && inherits(sc, "ScaleDiscrete") && !identical(sc$guide, "none") && !inherits(sc$guide, "Guide")) {
+      ## a discrete legend wider than the figure: as many columns as fit
+      lab <- tryCatch(as.character(sc$get_labels()), error = function(e) character(0))
+      if (length(lab)) {
+        s_pt <- (tryCatch(th$text$size, error = function(e) NULL) %||% 10) - 1
+        per_line <- 0.92 * width_in * 72 / (0.58 * s_pt)            # characters across, with the margins
+        if (sum(nchar(lab) + 6) > per_line) {
+          nc <- max(1, floor(per_line / (max(nchar(lab)) + 6)))
+          p <- p + do.call(ggplot2::guides, stats::setNames(list(ggplot2::guide_legend(ncol = nc, byrow = TRUE)), a))
+        }
+      }
+    }
+  }
+  p
+}
+`%||%` <- function(a, b) if (is.null(a) || length(a) == 0) b else a
+
 ## save with a white background at PLOT_DPI; width/height in mm when units = "mm"
-wm_save <- function(file, plot, width, height, units = "in", dpi = get0("PLOT_DPI", ifnotfound = 300), ...) {
+wm_save <- function(file, plot = ggplot2::last_plot(), width = 7, height = 5, units = "in", dpi = get0("PLOT_DPI", ifnotfound = 300), ...) {
+  w_in <- switch(units, `in` = width, mm = width / 25.4, cm = width / 2.54, px = width / dpi, width)
+  plot <- wm_fit_colourbar(wm_fit_text(plot, w_in), w_in)
   ggplot2::ggsave(file, plot, width = width, height = height, units = units, dpi = dpi, bg = "white", ...)
   invisible(file)
 }
+## ggsave() in the pipeline scripts goes through the same fitting (wrapped
+## titles, room for colour bars, white background); ggplot2::ggsave() is untouched.
+ggsave <- function(filename, plot = ggplot2::last_plot(), device = NULL, path = NULL, scale = 1, width = NA, height = NA,
+                   units = c("in", "cm", "mm", "px"), dpi = get0("PLOT_DPI", ifnotfound = 300), limitsize = TRUE, bg = "white", ...) {
+  units <- match.arg(units)
+  if (is.na(width)) width <- grDevices::dev.size(units = if (units == "px") "in" else units)[1] * (if (units == "px") dpi else 1)
+  w_in <- switch(units, `in` = width, mm = width / 25.4, cm = width / 2.54, px = width / dpi) * scale
+  if (inherits(plot, c("ggplot", "patchwork"))) plot <- tryCatch(wm_fit_colourbar(wm_fit_text(plot, w_in), w_in), error = function(e) plot)
+  ggplot2::ggsave(filename, plot, device = device, path = path, scale = scale, width = width, height = height, units = units,
+                  dpi = dpi, limitsize = limitsize, bg = bg, ...)
+}
 
 if (isTRUE(getOption("wmed.theme", TRUE)) && requireNamespace("ggplot2", quietly = TRUE)) ggplot2::theme_set(wm_theme())
+## the project's palettes as ggplot2's defaults: Okabe-Ito first for groups, viridis for values
+if (isTRUE(getOption("wmed.theme", TRUE))) options(
+  ggplot2.discrete.colour = function(...) ggplot2::scale_colour_manual(..., values = c(wm_fg_colours(24), grDevices::hcl.colors(60, "Dark 3"))),
+  ggplot2.discrete.fill = function(...) ggplot2::scale_fill_manual(..., values = c(wm_fg_colours(24), grDevices::hcl.colors(60, "Dark 3"))),
+  ggplot2.continuous.colour = "viridis", ggplot2.continuous.fill = "viridis")

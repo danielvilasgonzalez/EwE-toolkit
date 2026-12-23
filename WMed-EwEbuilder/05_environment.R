@@ -651,7 +651,7 @@ for (nm in names(ENV_DATASETS)) {
       ggplot2::labs(x = "longitude (own grid)", y = "latitude (own grid)", title = "Inputs on their own grids (first month), before regridding") +
       wm_theme(base_size = 10) + ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, size = 8))
     dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
-    ggplot2::ggsave(file, g, width = 4 * min(ncol, length(lst)), height = 3.2 * ceiling(length(lst) / ncol) + 0.8, dpi = 120, bg = "white", limitsize = FALSE)
+    (if (exists("wm_save", mode = "function")) ggsave else ggplot2::ggsave)(file, g, width = 4 * min(ncol, length(lst)), height = 3.2 * ceiling(length(lst) / ncol) + 0.8, dpi = 120, bg = "white", limitsize = FALSE)
   }, error = function(e) .env_msg("[plot] native-grid input maps not drawn: ", conditionMessage(e)))
 }
 if (length(env_maps))
@@ -900,7 +900,7 @@ if (nrow(env_ts)) tryCatch({
                            ENV_ECOPATH_B_YEAR, "."),
          x = NULL, y = NULL) +
     wm_theme(base_size = 11) + theme(strip.text = element_text(hjust = 0, face = "bold"))
-  ggplot2::ggsave(file.path(plot_dir_env, "environment_timeseries.png"), p, width = 10, height = 12, dpi = 200, bg = "white")
+  (if (exists("wm_save", mode = "function")) ggsave else ggplot2::ggsave)(file.path(plot_dir_env, "environment_timeseries.png"), p, width = 10, height = 12, dpi = 200, bg = "white")
   .env_msg("[05_environment] Plot: plots/environment/environment_timeseries.png")
 }, error = function(e) .env_msg("[05_environment] plot skipped - ", conditionMessage(e)))
 

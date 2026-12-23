@@ -63,3 +63,17 @@ test_that("management areas as ASCII maps: on the model grid, land 0, one map pe
   expect_true(all(terra::values(cv) >= 0 & terra::values(cv) <= 1)); expect_gt(max(terra::values(cv)), 0)
   expect_error(mgmt_ascii(sq[0, ], dep, tempfile()), "No areas")
 })
+
+test_that("protected areas: marine sites in the model area kept once, land and outside sites left out", {
+  skip_if_not_installed("sf"); src()
+  sq <- function(x, y, d = 0.5) sf::st_polygon(list(rbind(c(x, y), c(x + d, y), c(x + d, y + d), c(x, y + d), c(x, y))))
+  w <- sf::st_sf(SITE_ID = c(1, 2, 3), NAME_ENG = c("Sea MPA", "Land park", "Far MPA"), DESIG_ENG = c("Marine Reserve", "National Park", "Marine Reserve"),
+                 DESIG_TYPE = "National", IUCN_CAT = c("II", "II", "IV"), REALM = c("Marine", "Terrestrial", "Marine"), NO_TAKE = c("All", "Not Applicable", "None"),
+                 STATUS_YR = c(1990, 1990, 2000), ISO3 = "ESP", GOV_TYPE = "Federal",
+                 geometry = sf::st_sfc(sq(3, 42), sq(1, 41), sq(30, 30), crs = 4326))
+  d <- tempfile(); dir.create(d); sf::st_write(w, file.path(d, "a.shp"), quiet = TRUE); sf::st_write(w[1, ], file.path(d, "b.gpkg"), quiet = TRUE)
+  pa <- mgmt_protected_areas(d, file.path(d, "out.geojson"))
+  expect_equal(nrow(pa), 1); expect_equal(pa$name, "Sea MPA"); expect_equal(pa$no_take, "All"); expect_equal(pa$pa_id, "WDPA:1")
+  expect_true(file.exists(file.path(d, "out.geojson")))
+  expect_gt(pa$area_km2, 1000)
+})

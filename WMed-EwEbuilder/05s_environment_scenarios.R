@@ -534,7 +534,7 @@ if (length(scn_ts)) {
       (if (exists("wm_theme", mode = "function")) wm_theme else ggplot2::theme_bw)(base_size = 14) +   # shared style when run from 05
         ggplot2::theme(legend.position = "top")
     pdir <- file.path(out_dir, "plots", "environment"); dir.create(pdir, recursive = TRUE, showWarnings = FALSE)
-    ggplot2::ggsave(file.path(pdir, "environment_scenarios.png"), g, width = 13, height = 3.2 * ceiling(uniqueN(pd$variable) / 2) + 1.2, dpi = 150)
+    (if (exists("wm_save", mode = "function")) ggsave else ggplot2::ggsave)(file.path(pdir, "environment_scenarios.png"), g, width = 13, height = 3.2 * ceiling(uniqueN(pd$variable) / 2) + 1.2, dpi = 150)
   }, error = function(e) .scn_msg("plot skipped - ", conditionMessage(e)))
 } else if (length(ENV_SCENARIOS)) {
   .scn_msg("No scenario made (see the lines above).")

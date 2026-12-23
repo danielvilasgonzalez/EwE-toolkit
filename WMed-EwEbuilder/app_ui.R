@@ -523,7 +523,15 @@ tagList(
                      tags$select(id = "mg_type", class = "form-select form-select-sm",
                                  tags$option(value = "", "all"), tags$option(value = "full", "full prohibition (permanent)"),
                                  tags$option(value = "seasonal", "seasonal closure"), tags$option(value = "cap", "effort cap"),
-                                 tags$option(value = "habitat", "habitat (seagrass)")))),
+                                 tags$option(value = "habitat", "habitat (seagrass)"))),
+            tags$div(tags$label(class = "form-label mb-0", `for` = "mg_pa_type",
+                                tags$input(type = "checkbox", id = "mg_pa_on", checked = NA, style = "margin-right:4px"), "Protected areas"),
+                     tags$select(id = "mg_pa_type", class = "form-select form-select-sm",
+                                 tags$option(value = "", "all"), tags$option(value = "no-take MPA", "no-take MPA"),
+                                 tags$option(value = "partially protected MPA", "partially protected MPA"),
+                                 tags$option(value = "area of interest / other designation", "areas of interest / other designations"),
+                                 tags$option(value = "strict", "IUCN Ia, Ib, II"), tags$option(value = "natura", "Natura 2000 (EU)"),
+                                 tags$option(value = "national", "national designations"), tags$option(value = "international", "regional and international (SPAMI, Ramsar...)")))),
         tags$div(id = "wm-mgmt-map", style = "height: 540px; border-radius: 6px; border: 1px solid #c7d3dc; background: #dbe8f1;"),
         tags$div(id = "wm-mgmt-info", class = "wm-help mt-1"),
         tags$div(class = "d-flex flex-wrap gap-3 align-items-end mt-2",
@@ -673,7 +681,30 @@ tagList(
   ## filtered in the page (year, country, gear, restriction); made on first open.
   tags$script(HTML(r"---(
 (function () {
-  var map = null, layer = null, data = null, ctry = null, gsaL = null, lastC = "";
+  var map = null, layer = null, data = null, ctry = null, gsaL = null, lastC = "", pa = null, paL = null;
+  var PASTY = { 'no-take MPA': { color: '#882255', dash: null, fill: 0.35 }, 'partially protected MPA': { color: '#CC79A7', dash: null, fill: 0.22 },
+                'area of interest / other designation': { color: '#56B4E9', dash: '5 4', fill: 0.12 } };
+  var ISO3 = { ES: 'ESP', FR: 'FRA', IT: 'ITA', MA: 'MAR', DZ: 'DZA', TN: 'TUN', MC: 'MCO', MT: 'MLT' };
+  (function reg() { if (window.Shiny && Shiny.addCustomMessageHandler) Shiny.addCustomMessageHandler('wm_pa_geojson', function (t) {
+      try { pa = JSON.parse(t); } catch (e) { pa = null; } if (map) draw(); }); else setTimeout(reg, 100); })();
+  function keepPA(p) {                    // protected areas: designated by the end of the years shown, country, protection
+    if (!document.getElementById('mg_pa_on').checked || document.getElementById('mg_type').value) return false;
+    var r = yrs(); if (p.status_year && +p.status_year > r[1]) return false;
+    var c = document.getElementById('mg_country').value; if (c && String(p.country || '').indexOf(ISO3[c] || c) === -1) return false;
+    var t = document.getElementById('mg_pa_type').value, d = String(p.designation || ''), dt = String(p.designation_type || '');
+    if (/MPA|interest/.test(t)) return p.protection === t;
+    if (t === 'strict') return ['Ia', 'Ib', 'II'].indexOf(p.iucn) !== -1;
+    if (t === 'natura') return /natura|community importance|special area of conservation|special protection area/i.test(d);
+    if (t === 'national') return /national/i.test(dt) || (!dt && !/natura|spami|ramsar|biosphere|unesco|community importance/i.test(d));
+    if (t === 'international') return /international|regional/i.test(dt) || /spami|ramsar|biosphere|unesco|pelagos/i.test(d);
+    return true;
+  }
+  function popupPA(p) {
+    return '<div style="max-width:320px;font-size:12px"><b>' + esc(p.name) + '</b><br>' + esc(p.designation) +
+      (p.designation_type ? ' (' + esc(p.designation_type) + ')' : '') + '<br><b>Protection:</b> ' + esc(p.protection) + '<br><b>IUCN:</b> ' + esc(p.iucn || 'not reported') +
+      ' &middot; <b>no-take:</b> ' + esc(p.no_take) + '<br><b>Designated:</b> ' + esc(p.status_year || '?') + ' &middot; <b>Country:</b> ' + esc(p.country) +
+      '<br><b>Area:</b> ' + esc(p.area_km2) + ' km&sup2;<br><span style="color:#6B6B6B">Source: ' + esc(p.source) + ' (' + esc(p.pa_id) + ')</span></div>';
+  }
   var GSA_OF = { ES: [1, 2, 5, 6], MA: [3], DZ: [4], FR: [7, 8], IT: [9, 10, 11], TN: [12] };   // GFCM GSAs of each coastal country
   var STY = { full: { color: '#D55E00', dash: null }, seasonal: { color: '#E69F00', dash: '6 4' },
               cap: { color: '#0072B2', dash: null }, habitat: { color: '#009E73', dash: null } };
@@ -724,7 +755,17 @@ tagList(
         l.bindTooltip(esc(f.properties.area_name), { sticky: true }); }
     }).addTo(map);
     if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('mg_kept', ids.length ? ids : ['none'], { priority: 'event' });
-    document.getElementById('wm-mgmt-info').textContent = n + ' area(s) shown' + (n ? ' (overlapping; listed areas sum to ' + Math.round(area).toLocaleString() + ' km\u00b2, not the protected area)' : '') + '.';
+    if (paL) map.removeLayer(paL);
+    var npa = 0, pids = [];
+    if (pa) paL = L.geoJSON(pa, {
+      filter: function (f) { var k = keepPA(f.properties); if (k) { npa++; pids.push(f.properties.pa_id); } return k; },
+      style: function (f) { var s = PASTY[f.properties.protection] || PASTY['partially protected MPA'];
+        return { color: s.color, weight: 1.4, dashArray: s.dash, fillColor: s.color, fillOpacity: s.fill }; },
+      onEachFeature: function (f, l) { l.bindPopup(popupPA(f.properties), { maxWidth: 340 }); l.bindTooltip(esc(f.properties.name), { sticky: true }); }
+    }).addTo(map);
+    if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('mg_pa_kept', pids.length ? pids : ['none'], { priority: 'event' });
+    document.getElementById('wm-mgmt-info').textContent = n + ' area(s) shown' + (n ? ' (overlapping; listed areas sum to ' + Math.round(area).toLocaleString() + ' km\u00b2, not the protected area)' : '') + '; ' +
+      (pa ? npa + ' marine protected area(s)' : 'no protected areas yet: put WDPA or MAPAMED downloads in pCloud data/Complementary data/protected_areas/') + '.';
     var c = document.getElementById('mg_country').value;
     if (ctry) ctry.setStyle(function (f) { var on = c && f.properties.iso2 === c;
       return { color: on ? '#7a3e0c' : '#8a8170', weight: on ? 2.2 : 0.8, fill: false }; });
@@ -763,13 +804,13 @@ tagList(
     var lg = L.control({ position: 'bottomright' });
     lg.onAdd = function () { var d = L.DomUtil.create('div', 'wm-legend');
       d.innerHTML = '<i style="background:#D55E00"></i>Full prohibition<br><i style="background:#E69F00"></i>Seasonal closure (dashed)<br>' +
-                    '<i style="background:#009E73"></i>Habitat (seagrass)<br><i style="background:#0072B2"></i>Effort cap (FRA)'; return d; };
+                    '<i style="background:#009E73"></i>Habitat (seagrass)<br><i style="background:#0072B2"></i>Effort cap (FRA)<br><b style="font-weight:600">Protected areas (WDPA, MAPAMED)</b><br><i style="background:#882255"></i>No-take MPA<br><i style="background:#CC79A7"></i>Partially protected MPA<br><i style="background:#56B4E9"></i>Area of interest / other designation (dashed)'; return d; };
     lg.addTo(map);
     setTimeout(function () { map.invalidateSize(); }, 50);
     return true;
   }
   document.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'wm-mgmt-box' && e.target.open) { if (ensure()) draw(); } }, true);
-  ['mg_y1', 'mg_y2', 'mg_country', 'mg_gear', 'mg_type'].forEach(function (id) {
+  ['mg_y1', 'mg_y2', 'mg_country', 'mg_gear', 'mg_type', 'mg_pa_on', 'mg_pa_type'].forEach(function (id) {
     document.addEventListener('input', function (e) { if (e.target && e.target.id === id) draw(); });
     document.addEventListener('change', function (e) { if (e.target && e.target.id === id) draw(); });
   });

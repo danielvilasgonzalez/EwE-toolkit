@@ -1457,7 +1457,7 @@ if (!isTRUE(APPLY_CATCHABILITY)) {
         geom_line(aes(group = FG_name), colour = "grey75") +
         geom_point(aes(colour = series), size = 2) +
         geom_text(data = .pd, aes(x = density_with_q_t_km2, y = FG_name, label = paste0("x", signif(ratio, 2))), hjust = -0.3, size = 2.6, colour = "grey30") +
-        scale_x_log10() + scale_colour_manual(values = c("without q (raw survey)" = "grey55", "with q (density / q)" = "#1b7f9e"), name = NULL) +
+        scale_x_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) + scale_colour_manual(values = c("without q (raw survey)" = "grey55", "with q (density / q)" = "#1b7f9e"), name = NULL) +
         labs(title = "Survey density with and without catchability (q), by FG",
              subtitle = paste0("Mean MEDITS density per haul in the Ecopath years (", paste(range(.yrs), collapse = "-"), ", ", .n_h,
                                " hauls; hauls without the FG = 0), before strata/area weighting; label = with / without q. ",
@@ -2991,7 +2991,7 @@ if (exists("medias_fgs") && length(medias_fgs) > 0) tryCatch({
       geom_line(data = .cmp[source != "MEDIAS (surveyed years)"], linewidth = 0.8) +
       geom_point(data = .cmp[source == "MEDIAS (surveyed years)"], size = 2) +
       scale_colour_manual(values = .cols, name = NULL) +
-      scale_y_log10() +
+      scale_y_log10(labels = if (exists("wm_lab_log")) wm_lab_log else ggplot2::waiver()) +
       facet_wrap(~ FG_name, ncol = 1, scales = "free_y") +
       labs(title = "Sardine and anchovy: biomass density by source (model area)",
            subtitle = paste0("Source used in the model: ", SMALL_PELAGIC_SOURCE, " (SMALL_PELAGIC_SOURCE). Grey band = Ecopath years."),

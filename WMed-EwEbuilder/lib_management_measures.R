@@ -29,6 +29,7 @@
 ##   mgmt_fleets(m, fleets)         which EwE fleets each measure applies to
 ##   mgmt_summary_by_year(m)        measures introduced per year and category
 ##   mgmt_ascii(fp, grid, ...)      the footprints on a grid, as ESRI ASCII maps for Ecospace
+##   mgmt_protected_areas(dir, ...)  marine protected areas (WDPA, MAPAMED) clipped to the model area
 ## Nothing here changes model inputs: the outputs are for review.
 
 suppressPackageStartupMessages(library(data.table))
@@ -196,7 +197,10 @@ mgmt_ascii <- function(fp, grid, out_dir, value = c("binary", "cover"), by = c("
     all  = list(all_restrictions = seq_len(nrow(fp))),
     area = stats::setNames(as.list(seq_len(nrow(fp))), fp$spatial_id),
     gear = { gs <- sort(setdiff(split_gear(fp$restricted_gear), c("", NA)))
-             stats::setNames(lapply(gs, function(k) which(vapply(fp$restricted_gear, function(x) k %in% split_gear(x), TRUE))), paste0("closed_", gs)) })
+             gg <- stats::setNames(lapply(gs, function(k) which(vapply(fp$restricted_gear, function(x) k %in% split_gear(x), TRUE))), paste0("closed_", gs))
+             pa <- which(is.na(fp$restricted_gear) | !nzchar(trimws(fp$restricted_gear)))
+             if (length(pa)) gg$protected_areas <- pa     # protected areas: no gear listed, one map of their own
+             gg })
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
   paths <- character(0)
   for (nm in names(groups)) {
@@ -226,4 +230,76 @@ mgmt_ascii <- function(fp, grid, out_dir, value = c("binary", "cover"), by = c("
                    " | ", fp$start_date, " to ", ifelse(is.na(fp$end_date) | fp$end_date == "", "in force", fp$end_date), " | ", fp$legal_reference))
   writeLines(enc2utf8(info), file.path(out_dir, "README.txt"), useBytes = TRUE)
   paths
+}
+
+
+## --- Marine protected areas (WDPA, MAPAMED) ---------------------------------
+## dir: folder with the downloads (shapefiles or GeoPackages, any number, e.g.
+## one WDPA download per country; WDPA polygons and MAPAMED). Keeps marine and
+## coastal sites inside bbox (xmin, ymin, xmax, ymax), one row per site (the
+## same site in several files once), simplified to ~tol_m, with plain fields:
+## pa_id, name, designation, designation_type, iucn, no_take, status_year,
+## country, governance, source. Point records (no boundary) are left out and
+## counted. Writes out_file (GeoJSON, WGS84) and returns the sf.
+## The licences of WDPA and MAPAMED do not allow redistribution: keep the
+## files in pCloud, not in the repository.
+mgmt_protected_areas <- function(dir, out_file, bbox = c(-6.5, 34.5, 17.5, 45.5), tol_m = 100) {
+  f <- list.files(dir, "\\.(shp|gpkg)$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
+  f <- f[!grepl("points", basename(f), ignore.case = TRUE)]
+  if (!length(f)) stop("No shapefile or GeoPackage in ", dir)
+  s2 <- suppressMessages(sf::sf_use_s2(FALSE)); on.exit(suppressMessages(sf::sf_use_s2(s2)), add = TRUE)
+  box <- sf::st_as_sfc(sf::st_bbox(c(xmin = bbox[1], ymin = bbox[2], xmax = bbox[3], ymax = bbox[4]), crs = 4326))
+  col <- function(x, ...) { k <- intersect(c(...), names(x))[1]; if (is.na(k)) rep(NA_character_, nrow(x)) else as.character(x[[k]]) }
+  out <- list(); n_points <- 0
+  for (fi in f) {
+    lay <- tryCatch(sf::st_layers(fi)$name, error = function(e) character(0))
+    for (ly in lay) {
+      x <- tryCatch(sf::st_read(fi, layer = ly, quiet = TRUE), error = function(e) NULL)
+      if (is.null(x) || !nrow(x)) next
+      gt <- as.character(sf::st_geometry_type(x))
+      n_points <- n_points + sum(grepl("POINT", gt)); x <- x[grepl("POLYGON", gt), ]
+      if (!nrow(x)) next
+      x <- sf::st_make_valid(sf::st_transform(x, 4326))
+      x <- x[lengths(sf::st_intersects(x, box)) > 0, ]
+      if (!nrow(x)) next
+      realm <- toupper(paste(col(x, "REALM"), col(x, "MARINE")))
+      marine <- grepl("MARINE|COASTAL|\\b1\\b|\\b2\\b", realm) | grepl("NA NA", realm)    # MAPAMED has no realm: all marine
+      x <- x[marine, ]
+      if (!nrow(x)) next
+      src <- if (any(c("SITE_ID", "WDPAID") %in% names(x))) "WDPA" else if (grepl("mapamed", fi, ignore.case = TRUE)) "MAPAMED" else basename(fi)
+      out[[length(out) + 1]] <- sf::st_sf(
+        pa_id = paste0(src, ":", col(x, "SITE_ID", "WDPAID", "WDPA_PID", "ID", "id", "CODE", "SITECODE")),
+        name = col(x, "NAME_ENG", "NAME", "SITE_NAME", "NAME_EN", "Name", "name"),
+        designation = col(x, "DESIG_ENG", "DESIG", "DESIGNATION", "DESIG_TYPE_EN", "Designation", "TYPE"),
+        designation_type = col(x, "DESIG_TYPE", "DESIG_LEVEL"),
+        iucn = col(x, "IUCN_CAT", "IUCN"),
+        no_take = col(x, "NO_TAKE", "NOTAKE"),
+        status_year = suppressWarnings(as.integer(col(x, "STATUS_YR", "YEAR", "STATUS_YEAR", "DATE_DESIG"))),
+        country = col(x, "ISO3", "PARENT_ISO", "COUNTRY", "ISO"),
+        governance = col(x, "GOV_TYPE", "MANAG_AUTH"),
+        source = src, geometry = sf::st_geometry(x))
+    }
+  }
+  if (!length(out)) stop("No marine protected area inside the model area in ", dir)
+  pa <- do.call(rbind, out)
+  pa <- pa[!duplicated(pa$pa_id), ]
+  pa <- sf::st_transform(sf::st_simplify(sf::st_transform(pa, 3035), preserveTopology = TRUE, dTolerance = tol_m), 4326)
+  pa <- pa[!sf::st_is_empty(pa), ]
+  pa$area_km2 <- round(as.numeric(sf::st_area(sf::st_transform(pa, 3035))) / 1e6, 1)
+  pa$no_take <- ifelse(is.na(pa$no_take) | pa$no_take %in% c("", "Not Reported", "Not Applicable"), "not reported", pa$no_take)
+  ## protection, for the map legend: no-take MPA (all of it no-take), partially
+  ## protected MPA (a marine protected area, reserve or park with fishing allowed
+  ## in part or not reported), or an area of interest / other designation
+  ## (Natura 2000, SPAMI, Ramsar, Pelagos, biosphere reserve, OECM...)
+  interest <- grepl("natura|community importance|special area of conservation|special protection area|spami|ramsar|biosphere|unesco|world heritage|pelagos|sanctuary|oecm|other effective|important|interest",
+                    paste(pa$designation, pa$designation_type), ignore.case = TRUE)
+  pa$protection <- ifelse(grepl("^all", pa$no_take, ignore.case = TRUE), "no-take MPA",
+                   ifelse(interest & !grepl("marine reserve|reserva marina|marine protected area|marine park|parc marin|area marina protetta|riserva", pa$designation, ignore.case = TRUE),
+                          "area of interest / other designation", "partially protected MPA"))
+  dir.create(dirname(out_file), recursive = TRUE, showWarnings = FALSE)
+  unlink(out_file); sf::st_write(pa, out_file, driver = "GeoJSON", quiet = TRUE, layer_options = "COORDINATE_PRECISION=5")
+  attr(pa, "n_points") <- n_points
+  message("[Protected areas] ", nrow(pa), " marine site(s) in the model area from ", length(f), " file(s); ",
+          n_points, " site(s) given as points only (no boundary) left out. Written: ", out_file)
+  pa
 }

@@ -259,7 +259,7 @@ DOCKER <- .rt_docker()
                     subtitle = "Mean biomass over the water cells per year (t/km2). Reference: no driver maps, closure open. One setting changed per run; dashed line: closure starts",
                     x = NULL, y = "Biomass (t/km2)", colour = NULL) +
       wm_theme(base_size = 9) + ggplot2::theme(legend.position = "bottom")
-    ggplot2::ggsave(file.path(rt_dir, "ewe_runner_check_timeseries.png"), g1, width = 11, height = 7.5, dpi = 150, bg = "white")
+    (if (exists("wm_save", mode = "function")) ggsave else ggplot2::ggsave)(file.path(rt_dir, "ewe_runner_check_timeseries.png"), g1, width = 11, height = 7.5, dpi = 150, bg = "white")
     ## how much each run moves away from the reference (last saved year)
     if ("Reference" %in% ts$run) {
       ly <- max(ts$year)
@@ -300,10 +300,10 @@ DOCKER <- .rt_docker()
         g <- patchwork::wrap_plots(unlist(rows, recursive = FALSE), ncol = 2, widths = c(2, 1)) +
           patchwork::plot_annotation(title = "Ecospace check runs (Anchovy Bay): reference vs closure of the 'No shrimpers' area from 2025",
                                      subtitle = "Last saved year")
-        ggplot2::ggsave(fn, g, width = 11, height = 3.4 * length(rows) + 1, dpi = 150, bg = "white")
+        (if (exists("wm_save", mode = "function")) ggsave else ggplot2::ggsave)(fn, g, width = 11, height = 3.4 * length(rows) + 1, dpi = 150, bg = "white")
       } else for (k in seq_along(rows)) {
-        ggplot2::ggsave(sub("\\.png$", paste0("_", k, ".png"), fn), rows[[k]][[1]], width = 8, height = 4, dpi = 150, bg = "white")
-        ggplot2::ggsave(sub("\\.png$", paste0("_", k, "_difference.png"), fn), rows[[k]][[2]], width = 5, height = 4, dpi = 150, bg = "white")
+        (if (exists("wm_save", mode = "function")) ggsave else ggplot2::ggsave)(sub("\\.png$", paste0("_", k, ".png"), fn), rows[[k]][[1]], width = 8, height = 4, dpi = 150, bg = "white")
+        (if (exists("wm_save", mode = "function")) ggsave else ggplot2::ggsave)(sub("\\.png$", paste0("_", k, "_difference.png"), fn), rows[[k]][[2]], width = 5, height = 4, dpi = 150, bg = "white")
       }
     }
   }
@@ -390,7 +390,7 @@ if (!is.null(problem)) {
     g <- ggplot2::ggplot(bl, ggplot2::aes(.data[[tcol]], biomass)) + ggplot2::geom_line(colour = "#1f77b4") +
       ggplot2::facet_wrap(~group, scales = "free_y") + wm_theme(base_size = 9) +
       ggplot2::labs(x = tcol, y = "Biomass", title = "EwE runner test: Ecosim biomass (Anchovy Bay)")
-    ggplot2::ggsave(file.path(rt_dir, "ewe_runner_test_biomass.png"), g, width = 10, height = 7, dpi = 150)
+    (if (exists("wm_save", mode = "function")) ggsave else ggplot2::ggsave)(file.path(rt_dir, "ewe_runner_test_biomass.png"), g, width = 10, height = 7, dpi = 150)
   }, error = function(e) .rt_msg("Biomass plot not made: ", conditionMessage(e)))
   .rt_msg("Done: ", sum(res$ok), " of ", nrow(res), " test(s) ok. Results in ", rt_dir)
 }
