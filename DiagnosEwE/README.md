@@ -35,7 +35,7 @@ pb <- ecopath_prebal(x, ch)                        # slopes, span, groups off th
 
 ## Ecosim (available)
 
-**5 Ecosim**: the fit of a run to the time series it should reproduce. Give the Ecosim output folder of a run (`Biomass_annual.csv`, `Catch_annual.csv`, as EwE and EcospaceRunner write them; the newest EcospaceRunner run is filled in) and the observed series (an EwE time-series csv, or the WMed-EwEbuilder workbook, sheet `Ecosim_ts`). Per series: q (fitted for relative series, 1 for absolute series and catches), SS of the log residuals as EwE computes it, weighted SS, modelling efficiency (MEF), correlation, reliability index, bias; with hold-out years, the same for the years after the fit; AIC and AICc with the number of parameters estimated. Figures: observed and predicted for every series.
+**5 Ecosim**: the fit of a run to the time series it should reproduce. Give the Ecosim output folder of a run (`Biomass_annual.csv`, `Catch_annual.csv`, as EwE and EwERunner write them; the newest EwERunner run is filled in) and the observed series (an EwE time-series csv, or the WMed-EwEbuilder workbook, sheet `Ecosim_ts`). Per series: q (fitted for relative series, 1 for absolute series and catches), SS of the log residuals as EwE computes it, weighted SS, modelling efficiency (MEF), correlation, reliability index, bias; with hold-out years, the same for the years after the fit; AIC and AICc with the number of parameters estimated. Figures: observed and predicted for every series.
 
 ## Ecospace (available)
 
@@ -47,5 +47,5 @@ From R: `ecosim_fit(ecosim_read_obs(f), ecosim_read_pred(dir), holdout_from = 20
 
 ## Next
 
-- Ecosim: fit several runs at once (EcospaceRunner batches) and rank them by AICc.
+- Ecosim: fit several runs at once (EwERunner batches) and rank them by AICc.
 - Ecospace: cross-validation by area (fit on some GSAs, check on the others).

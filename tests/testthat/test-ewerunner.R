@@ -1,4 +1,4 @@
-## EcospaceRunner: the run-info file the EwE runner reads
+## EwERunner: the run-info file the EwE runner reads
 source(file.path(REPO, "WMed-EwEbuilder", "lib_ewe_runner.R"), local = TRUE)
 
 test_that("the run info carries the scenario, years and changed effort only", {

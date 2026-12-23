@@ -1,17 +1,17 @@
-# EcospaceRunner
+# EwERunner
 
-<img src="../WMed-EwEbuilder/images/ecospacerunner_logo.png" alt="EcospaceRunner" height="80">
+<img src="../WMed-EwEbuilder/images/ewerunner_logo.png" alt="EwERunner" height="80">
 
-Part of the [EwE-toolkit](../README.md). Start it from R with the repository folder as the working directory: `shiny::runApp("EcospaceRunner")`, or with the EcospaceRunner button of the WMed-EwEbuilder page.
+Part of the [EwE-toolkit](../README.md). Start it from R with the repository folder as the working directory: `shiny::runApp("EwERunner")`, or with the EwERunner button of the WMed-EwEbuilder page.
 
-`EcospaceRunner/app.R` runs Ecospace models (space and time) under
+`EwERunner/app.R` runs Ecosim (time only: choose "None (Ecosim only)" as Ecospace scenario) and Ecospace (space and time) models under
 different parameter configurations and shows and compares the simulations;
 it does not build inputs. It uses the EwE automation runner
 ([Eii.Ecopath.Runner](https://github.com/Official-EwE/Eii.Ecopath.Runner),
 EUPL-1.2) in Docker:
 
 ```r
-shiny::runApp("EcospaceRunner")
+shiny::runApp("EwERunner")
 ```
 
 - Needs Docker Desktop (docker.com) running; works on Windows and macOS.

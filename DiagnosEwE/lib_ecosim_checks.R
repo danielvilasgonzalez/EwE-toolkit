@@ -10,7 +10,7 @@
 ##                              WMed-EwEbuilder workbook (sheet Ecosim_ts)
 ##   ecosim_read_pred(dir)      the Ecosim output of a run: Biomass_annual.csv
 ##                              and Catch_annual.csv as EwE writes them
-##                              (EcospaceRunner: ewe_runs/<run>/out/ecosim_*/)
+##                              (EwERunner: ewe_runs/<run>/out/ecosim_*/)
 ##   ecosim_fit(obs, pred, ...) one row per series: n, q, SS, weighted SS,
 ##                              skill metrics, for all years and, with
 ##                              holdout_from, for the years before / from it

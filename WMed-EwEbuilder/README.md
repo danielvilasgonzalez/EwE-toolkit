@@ -2,7 +2,7 @@
 
 <img src="images/wmed_ewebuilder_logo_map4.png" alt="WMed-EwEbuilder" width="560">
 
-Part of the [EwE-toolkit](../README.md), with [DietMiner](../DietMiner/README.md) and [EcospaceRunner](../EcospaceRunner/README.md).
+Part of the [EwE-toolkit](../README.md), with [DietMiner](../DietMiner/README.md) and [EwERunner](../EwERunner/README.md).
 
 *Building Ecopath with Ecosim inputs for the Western Mediterranean: biomass, fisheries, P/B, Q/B, traits, diets and environmental drivers.*
 

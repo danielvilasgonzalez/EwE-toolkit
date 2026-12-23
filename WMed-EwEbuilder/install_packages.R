@@ -49,7 +49,7 @@ wmed_check_packages <- function(quiet = FALSE) {
     "DBI", "RSQLite", "dbplyr",
     ## P/B, Q/B
     "TropFishR",
-    ## apps of the suite (DietMiner, EcospaceRunner)
+    ## apps of the suite (DietMiner, EwERunner)
     "httr2", "qpdf", "writexl", "base64enc", "DT", "bslib", "callr", "httpuv",
     ## the interactive page and helpers
     "shiny", "knitr", "rmarkdown", "htmltools", "rstudioapi", "getPass", "remotes",

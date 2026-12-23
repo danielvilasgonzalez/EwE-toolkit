@@ -40,7 +40,7 @@ source(file.path(.repo, "DiagnosEwE", "lib_ecospace_checks.R"))
 out_dir <- tryCatch({ source(file.path(.repo, "WMed-EwEbuilder", "wmed_paths.R")); wmed_set_paths(git_dir = .repo, quiet = TRUE); get("out_dir", envir = .GlobalEnv) },
                     error = function(e) NA_character_)
 .def_dir <- if (!is.na(out_dir) && dir.exists(file.path(out_dir, "ewe_import"))) file.path(out_dir, "ewe_import") else ""
-## the newest EcospaceRunner run with Ecosim output, and with Ecospace maps
+## the newest EwERunner run with Ecosim output, and with Ecospace maps
 .newest <- function(pat) { if (is.na(out_dir)) return(""); f <- list.files(file.path(out_dir, "ewe_runs"), pat, recursive = TRUE, full.names = TRUE)
   if (!length(f)) "" else dirname(f[which.max(file.mtime(f))]) }
 .def_sim <- .newest("^Biomass_annual\\.csv$")
@@ -94,7 +94,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
   bslib::nav_panel(suite_tab("5", "Ecosim"), value = "5 Ecosim",
     bslib::layout_columns(col_widths = c(6, 6),
       .card("Run and observations", step = "5", icon = "\U0001f4c8",
-        .help("The Ecosim output of a run (folder with Biomass_annual.csv and Catch_annual.csv, as EwE and EcospaceRunner write them) and the time series it should reproduce (an EwE time-series csv, or the WMed-EwEbuilder workbook, sheet Ecosim_ts). Series are matched to groups by their Target number."),
+        .help("The Ecosim output of a run (folder with Biomass_annual.csv and Catch_annual.csv, as EwE and EwERunner write them) and the time series it should reproduce (an EwE time-series csv, or the WMed-EwEbuilder workbook, sheet Ecosim_ts). Series are matched to groups by their Target number."),
         textInput("sim_dir", "Ecosim output folder", value = .def_sim, width = "100%"),
         textInput("sim_obs", "Observed time series (.csv or workbook .xlsx)", value = .def_wb, width = "100%"),
         fluidRow(column(6, numericInput("sim_hold", "Hold out the years from (empty = none)", value = NA, step = 1, width = "100%")),
@@ -132,7 +132,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
 
 `%||%` <- function(a, b) if (is.null(a) || length(a) == 0) b else a
 server <- function(input, output, session) {
-  ## Opened from EcospaceRunner (Results > Check this run in DiagnosEwE): the
+  ## Opened from EwERunner (Results > Check this run in DiagnosEwE): the
   ## address carries the run's folders, e.g. ?sim=<folder>&obs=<file>&esp=<folder>&tab=ecosim
   observeEvent(session$clientData$url_search, {
     q <- shiny::parseQueryString(session$clientData$url_search %||% "")

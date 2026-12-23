@@ -71,7 +71,7 @@ model_cells <- reactive({
 ## Each app (<name>) runs in its own R process (callr) on a free local
 ## port, started once per R session and reused; it stops when this R
 ## session ends. A link is also shown, for browsers that block the new tab.
-.suite_apps <- c(suite_diet = "DietMiner", suite_runner = "EcospaceRunner", suite_diag = "DiagnosEwE")
+.suite_apps <- c(suite_diet = "DietMiner", suite_runner = "EwERunner", suite_diag = "DiagnosEwE")
 .suite_run <- new.env()
 .suite_up <- function(port) isTRUE(suppressWarnings(tryCatch({ con <- url(sprintf("http://127.0.0.1:%d", port)); open(con); close(con); TRUE },
                                                              error = function(e) FALSE)))
@@ -3189,7 +3189,7 @@ output$dl_models <- downloadHandler(
 
 ## --- Ecospace inputs of EwE models (card "Ecospace inputs of EwE models") ---
 ## The ESRI ASCII maps (.asc) of each model: the grids of this page (05b, in
-## environment/ecospace_drivers/), the EcospaceRunner models (ewe_models/)
+## environment/ecospace_drivers/), the EwERunner models (ewe_models/)
 ## and the model folders next to the output folder (models/: folders of
 ## your EwE models with their Ecospace maps). A folder of maps = one layer;
 ## its files, sorted by name, are its time steps. Each map is checked
@@ -3199,7 +3199,7 @@ output$dl_models <- downloadHandler(
   run_state(); od <- .inputs_run_dir(); if (is.na(od) || !dir.exists(od)) return(NULL)
   s <- list()
   for (g in list.dirs(file.path(od, "environment", "ecospace_drivers"), recursive = FALSE)) s[[paste0("This page's grid: ", basename(g))]] <- g
-  for (m in list.dirs(file.path(od, "ewe_models"), recursive = FALSE)) s[[paste0("EcospaceRunner: ", basename(m))]] <- m
+  for (m in list.dirs(file.path(od, "ewe_models"), recursive = FALSE)) s[[paste0("EwERunner: ", basename(m))]] <- m
   for (m in list.dirs(file.path(dirname(normalizePath(od)), "models"), recursive = FALSE)) s[[paste0("Model folder: ", basename(m))]] <- m
   s[vapply(s, function(d) length(list.files(d, "\\.asc$", recursive = TRUE, ignore.case = TRUE)) > 0, logical(1))]
 })

@@ -6,7 +6,7 @@
 ## background (on a free local port) and opens it in a new browser tab:
 ##   WMed-EwEbuilder  the Quarto page (quarto serve WMed-EwEbuilder.qmd);
 ##                    the first start renders the page (1-3 minutes)
-##   DietMiner, EcospaceRunner  shiny::runApp(<tool folder>)
+##   DietMiner, EwERunner  shiny::runApp(<tool folder>)
 ##   DiagnosEwE         when it exists (DiagnosEwE/app.R)
 ## The tools stop when this R session ends, or with Stop.
 ## Started by start.R in the repository folder: source("start.R")
@@ -24,8 +24,8 @@ TOOLS <- list(
   diet = list(name = "DietMiner", logo = "dietminer_logo.png", col = "dietminer", dir = "DietMiner", kind = "shiny",
               what = "Diets of marine organisms from the scientific and grey literature: find papers, read their diet data with AI, validate it and export it to the diet database.",
               first = ""),
-  runner = list(name = "EcospaceRunner", logo = "ecospacerunner_logo.png", col = "ecospacerunner", dir = "EcospaceRunner", kind = "shiny",
-                what = "Ecospace simulations in space and time under different parameter configurations: single runs, batches, maps and comparisons (needs Docker).",
+  runner = list(name = "EwERunner", logo = "ewerunner_logo.png", col = "ewerunner", dir = "EwERunner", kind = "shiny",
+                what = "Ecosim and Ecospace runs under different parameter configurations: single runs, batches, maps and comparisons; check a run in DiagnosEwE (needs Docker).",
                 first = ""),
   diag = list(name = "DiagnosEwE", logo = "diagnosewe_logo.png", col = "diagnosewe", dir = "DiagnosEwE", kind = "shiny",
                what = "Diagnostics of EwE models: Ecopath before balancing (flags, PREBAL, EE), Ecosim fit to the time series (skill, hold-out years, AIC) and Ecospace fit to observed distributions.", first = ""))

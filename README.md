@@ -20,9 +20,9 @@ WMed-EwEbuilder turns survey, fisheries, literature and ocean-model data into th
 
 Diets of marine organisms from the scientific and grey literature: checks what the diet database holds, finds new papers, reads their diet data with AI, validates it and adds it to the database. [Read more: DietMiner README](DietMiner/README.md)
 
-<a href="EcospaceRunner/README.md"><img src="WMed-EwEbuilder/images/ecospacerunner_logo.png" alt="EcospaceRunner" width="420"></a>
+<a href="EwERunner/README.md"><img src="WMed-EwEbuilder/images/ewerunner_logo.png" alt="EwERunner" width="420"></a>
 
-Ecospace simulations in space and time under different parameter configurations: single runs, batches, maps and comparisons. [Read more: EcospaceRunner README](EcospaceRunner/README.md)
+Ecosim (time) and Ecospace (space and time) runs under different parameter configurations: single runs, batches, maps, comparisons, and a link to DiagnosEwE to check each run. [Read more: EwERunner README](EwERunner/README.md)
 
 <a href="DiagnosEwE/README.md"><img src="WMed-EwEbuilder/images/diagnosewe_logo.png" alt="DiagnosEwE" width="420"></a>
 
@@ -30,7 +30,7 @@ Diagnostics of Ecopath, Ecosim and Ecospace models: Ecopath before balancing (fl
 
 ## How they connect
 
-WMed-EwEbuilder writes the inputs (workbook, EwE import files, driver maps, response functions) to the output folder. EcospaceRunner runs Ecospace with those driver maps and response functions. DietMiner adds diet records to the diet database that WMed-EwEbuilder reads for the diet matrix. DiagnosEwE checks the Ecopath model that WMed-EwEbuilder writes (or any EwE model exported to CSV) before balancing.
+WMed-EwEbuilder writes the inputs (workbook, EwE import files, driver maps, response functions) to the output folder. EwERunner runs Ecosim and Ecospace with those driver maps and response functions. DietMiner adds diet records to the diet database that WMed-EwEbuilder reads for the diet matrix. DiagnosEwE checks the Ecopath model that WMed-EwEbuilder writes (or any EwE model exported to CSV) before balancing.
 
 All tools find the three folders (this repository, the shared data folder, the output folder) with `WMed-EwEbuilder/wmed_paths.R`, and share the common grids (`grids/`, made by `WMed-EwEbuilder/05g_common_grids.R`) so driver maps and Ecospace outputs line up between projects.
 
@@ -38,9 +38,9 @@ All tools find the three folders (this repository, the shared data folder, the o
 
 ```
 WMed-EwEbuilder/        the input builder: pipeline steps 01-07, the interactive page, shared functions (lib_*.R),
-                        wmed_paths.R, lib_ewe_runner.R (EwE runner, used by EcospaceRunner), logos (images/)
+                        wmed_paths.R, lib_ewe_runner.R (EwE runner, used by EwERunner), logos (images/)
 DietMiner/              diet mining app (app.R, lib_dietminer.R, example/)
-EcospaceRunner/         Ecospace simulation app (app.R)
+EwERunner/         Ecospace simulation app (app.R)
 DiagnosEwE/             diagnostics of EwE models (Ecopath first)
 shared/                 suite_style.R (the look shared by the apps) and home/ (the suite home that start.R opens)
 start.R                 starts the suite home: source("start.R")
@@ -58,7 +58,7 @@ ewe_infography.png      workflow figure of WMed-EwEbuilder (references: ewe_info
 
 **Once per computer**
 
-1. Install R (>= 4.3) and RStudio (Quarto comes with it). For EcospaceRunner also Docker Desktop.
+1. Install R (>= 4.3) and RStudio (Quarto comes with it). For EwERunner also Docker Desktop.
 2. Clone this repository (GitHub Desktop: *File > Clone repository*) and double-click `EwE-toolkit.Rproj`.
 3. Install the packages, then restart R (*Session > Restart R*):
    ```r
@@ -76,7 +76,7 @@ ewe_infography.png      workflow figure of WMed-EwEbuilder (references: ewe_info
 3. The suite home opens in your browser, with one card per tool. Click **Open** on the tool you need: it starts in the background and opens in a new tab (the first start of the WMed-EwEbuilder page renders it, 1-3 minutes). Several tools can be open at once.
 4. Keep R open while you work. The tools stop when you close R, or with **Stop** on their card.
 
-Each tool can also be started on its own: the WMed-EwEbuilder page with **Run Document** on `WMed-EwEbuilder/WMed-EwEbuilder.qmd` in RStudio, the apps with `shiny::runApp("DietMiner")` or `shiny::runApp("EcospaceRunner")`. The data, outputs and first-run steps of the builder are in the [WMed-EwEbuilder README](WMed-EwEbuilder/README.md).
+Each tool can also be started on its own: the WMed-EwEbuilder page with **Run Document** on `WMed-EwEbuilder/WMed-EwEbuilder.qmd` in RStudio, the apps with `shiny::runApp("DietMiner")` or `shiny::runApp("EwERunner")`. The data, outputs and first-run steps of the builder are in the [WMed-EwEbuilder README](WMed-EwEbuilder/README.md).
 
 ## License
 

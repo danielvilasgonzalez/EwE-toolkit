@@ -1,9 +1,9 @@
-## EwE tool suite - EcospaceRunner. This file: EcospaceRunner/app.R
+## EwE tool suite - EwERunner. This file: EwERunner/app.R
 ## =================================================================
-## EcospaceRunner - Ecospace simulations in space and time
+## EwERunner - Ecosim and Ecospace runs in time and space
 ## Created by: Daniel Vilas
 ##
-## Runs Ecospace models (space and time) under different parameter
+## Runs Ecosim (time) and Ecospace (space and time) models under different parameter
 ## configurations with the EwE automation runner in Docker, and shows and
 ## compares the simulations. Building the model
 ## inputs is the job of the WMed-EwEbuilder page; this app only runs models.
@@ -18,7 +18,7 @@
 ##   4 Results   time series (Ecosim; Ecospace mean over the cells) and maps
 ##   5 Compare   two runs: time series together, maps and their difference
 ##
-## Start it from R in the repository folder:  shiny::runApp("EcospaceRunner")
+## Start it from R in the repository folder:  shiny::runApp("EwERunner")
 ## Needs Docker Desktop running (on an Apple-silicon Mac with Rosetta on:
 ## Settings > General > "Use Rosetta for x86_64/amd64 emulation").
 ## Runs are kept in <out_dir>/ewe_runs/, the example model in <out_dir>/ewe_models/.
@@ -43,12 +43,12 @@ VAR_LAB <- c(temp_surf = "Sea surface temperature", temp_bot = "Bottom temperatu
              npp = "Net primary production", phyto_c = "Phytoplankton carbon", phyto_large = "Large phytoplankton", phyto_small = "Small phytoplankton")
 
 ## dark navbar: navbar_options() in bslib >= 0.9, bg/inverse before
-.nav_style <- if (exists("navbar_options", asNamespace("bslib"))) list(navbar_options = bslib::navbar_options(bg = SUITE_PALETTE$ecospacerunner[["dark"]], theme = "dark")) else
-  list(bg = SUITE_PALETTE$ecospacerunner[["dark"]], inverse = TRUE)
+.nav_style <- if (exists("navbar_options", asNamespace("bslib"))) list(navbar_options = bslib::navbar_options(bg = SUITE_PALETTE$ewerunner[["dark"]], theme = "dark")) else
+  list(bg = SUITE_PALETTE$ewerunner[["dark"]], inverse = TRUE)
 ui <- do.call(bslib::page_navbar, c(.nav_style, list(
-  title = suite_brand("ecospacerunner"), window_title = "EcospaceRunner", id = "nav", fillable = FALSE,
-  theme = suite_theme("ecospacerunner"),
-  header = tagList(suite_page_parts("ecospacerunner", .repo, "Ecospace simulations in space and time under different parameter configurations"),
+  title = suite_brand("ewerunner"), window_title = "EwERunner", id = "nav", fillable = FALSE,
+  theme = suite_theme("ewerunner"),
+  header = tagList(suite_page_parts("ewerunner", .repo, "Ecosim and Ecospace runs in time and space under different parameter configurations"),
                    tags$style(HTML(".shiny-notification{position:fixed;top:70px;right:16px} pre{max-height:420px;overflow:auto;font-size:.75rem;border-radius:8px;background:#f6f8fa;padding:.6rem}
                             .table{font-size:.82rem} .ewer-status{font-weight:600}
                             .dm-guide{background:#f2f3fb;border:1px solid #d3d6ef;border-radius:8px;padding:10px 14px;margin:8px 0 12px}

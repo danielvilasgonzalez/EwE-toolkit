@@ -4,7 +4,7 @@
 ##
 ## Fit of an Ecospace run to observed spatial distributions.
 ##
-##   ecospace_read_pred(dir, steps)  the biomass maps of a run (EcospaceRunner:
+##   ecospace_read_pred(dir, steps)  the biomass maps of a run (EwERunner:
 ##                                   ewe_runs/<run>/out/<scenario>/asc/
 ##                                   EcospaceMapBiomass-<group>-<step>.asc),
 ##                                   averaged over the time steps chosen

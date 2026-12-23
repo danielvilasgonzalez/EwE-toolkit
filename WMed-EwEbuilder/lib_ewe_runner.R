@@ -7,7 +7,7 @@
 ## Functions to RUN an EwE model (Ecopath -> Ecosim -> Ecospace) with the
 ## EwE automation runner (Eii.Ecopath.Runner, EUPL-1.2,
 ## github.com/Official-EwE/Eii.Ecopath.Runner) in its Docker image, and to
-## read the results. Used by the EcospaceRunner app (EcospaceRunner/app.R).
+## read the results. Used by the EwERunner app (EwERunner/app.R).
 ##
 ##   ewer_docker()            path of the docker program (also from RStudio
 ##                            on a Mac, which does not see the Terminal PATH)
