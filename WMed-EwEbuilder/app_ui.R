@@ -21,6 +21,10 @@ library(shiny)
 ## without the online basemap.
 .land_geojson <- if (file.exists("land_westmed.geojson"))
   paste(readLines("land_westmed.geojson", warn = FALSE), collapse = "") else "null"
+## Spatial fisheries management measures (data/management_measures/, drawn by
+## make_management_footprints.R): the map of the management measures explorer
+.mgmt_file <- file.path("..", "data", "management_measures", "spatial_footprints.geojson")
+.mgmt_geojson <- if (file.exists(.mgmt_file)) paste(readLines(.mgmt_file, warn = FALSE), collapse = "") else "null"
 .gsa_names <- c("Northern Alboran", "Alboran Island", "Southern Alboran", "Algeria", "Balearic Islands",
                 "Northern Spain", "Gulf of Lion", "Corsica", "Ligurian & N Tyrrhenian", "S & C Tyrrhenian", "Sardinia", "Northern Tunisia")
 .card <- function(step, title, icon, ..., class = "") {
@@ -472,6 +476,43 @@ tagList(
         uiOutput("hm_info"),
         plotOutput("hm_trend", height = "180px"),
         tags$div(class = "wm-help", "Each circle is a haul: area ∝ density (t/km² swept), colour on one log scale for all years of the FG or species, so the years can be compared (press ▶ under the year slider to play them). Grey dots: hauls without it. Dashed lines: GSA boundaries; land from Natural Earth (shown also without internet). Click a haul for its density and its species. With q = the density used by the estimates (raw / q); without q = what the trawl caught. Outlier hauls removed by the pipeline are not shown. The line below: mean density per haul each year for the hauls in the filter, with the selected year marked. File: biomass/haul_density.rds (01)."))),
+    tags$details(class = "card mb-3", id = "wm-ecopath-check-box",
+      tags$summary(class = "card-header py-2", tags$strong("Ecopath inputs explorer")),
+      tags$div(class = "wm-help px-3 pt-2", "The Ecopath inputs of the workbook, one row per FG, with what EwE will derive from them (catch, F, predation, EE, P/Q) and a flag for anything that looks odd. Red: EwE cannot balance the group as it is (EE above 1, catch above production, diet not summing to 1, missing values); yellow: unusual (P/Q, biomass, cannibalism). Nothing is changed. Limits: CHECK_LIMITS in lib_ecopath_checks.R."),
+      tags$div(class = "card-body py-2",
+        div(class = "d-flex flex-wrap align-items-center gap-3",
+            checkboxInput("ec_flagged", "Only groups with a flag", TRUE),
+            downloadButton("dl_ecopath_checks", "Download the table (csv)", class = "btn-sm btn-outline-secondary")),
+        uiOutput("ec_summary"),
+        DT::DTOutput("ec_table"),
+        tags$div(class = "wm-help mt-1", "Columns: B biomass (t/km\u00b2), PB and QB (/year), PQ = P/B / Q/B, catch = landings + discards (t/km\u00b2/year), F = catch / B, EE = (predation + catch) / production, EE_pred and EE_fish its two parts, diet_sum the FG's diet column, main_predators who eats most of a group with EE above 1."))),
+    tags$details(class = "card mb-3", id = "wm-mgmt-box",
+      tags$summary(class = "card-header py-2", tags$strong("Fisheries management measures explorer")),
+      tags$div(class = "wm-help px-3 pt-2", "Spatial measures in force in a year (EU, GFCM and national acts, data/management_measures/): closures, depth and coastal limits, fisheries restricted areas. Click an area for the measure and its legal reference."),
+      tags$div(class = "card-body py-2",
+        div(class = "d-flex flex-wrap align-items-end gap-3 mb-2",
+            tags$div(style = "min-width:260px;", tags$label(class = "form-label mb-0", `for` = "mg_year", "Year: ", tags$b(id = "mg_year_lab", "2010")),
+                     tags$input(id = "mg_year", type = "range", min = 1995, max = 2026, value = 2010, step = 1, class = "form-range")),
+            tags$label(class = "form-check", tags$input(id = "mg_all", type = "checkbox", class = "form-check-input"), " all years"),
+            tags$div(tags$label(class = "form-label mb-0", `for` = "mg_country", "Country"),
+                     tags$select(id = "mg_country", class = "form-select form-select-sm",
+                                 tags$option(value = "", "all"), tags$option(value = "ES", "Spain"), tags$option(value = "FR", "France"),
+                                 tags$option(value = "IT", "Italy"), tags$option(value = "MA", "Morocco"), tags$option(value = "DZ", "Algeria"),
+                                 tags$option(value = "TN", "Tunisia"))),
+            tags$div(tags$label(class = "form-label mb-0", `for` = "mg_gear", "Gear"),
+                     tags$select(id = "mg_gear", class = "form-select form-select-sm",
+                                 tags$option(value = "", "all"), tags$option(value = "OTB|PTB|TBB", "bottom trawls (OTB, PTB, TBB)"),
+                                 tags$option(value = "OTM|PTM", "midwater trawls (OTM, PTM)"), tags$option(value = "PS|SB|SV", "seines (PS, SB, SV)"),
+                                 tags$option(value = "LLS|LLD", "longlines (LLS, LLD)"), tags$option(value = "GNS|GTR", "nets (GNS, GTR)"),
+                                 tags$option(value = "DRB", "dredges (DRB)"))),
+            tags$div(tags$label(class = "form-label mb-0", `for` = "mg_type", "Restriction"),
+                     tags$select(id = "mg_type", class = "form-select form-select-sm",
+                                 tags$option(value = "", "all"), tags$option(value = "full", "full prohibition (permanent)"),
+                                 tags$option(value = "seasonal", "seasonal closure"), tags$option(value = "cap", "effort cap"),
+                                 tags$option(value = "habitat", "habitat (seagrass)")))),
+        tags$div(id = "wm-mgmt-map", style = "height: 540px; border-radius: 6px; border: 1px solid #c7d3dc; background: #dbe8f1;"),
+        tags$div(id = "wm-mgmt-info", class = "wm-help mt-1"),
+        tags$div(class = "wm-help", "Solid outline: permanent; dashed: seasonal (months set by each country). Areas are drawn from the rules of each act on the coastline (Natural Earth, simplified) and the EMODnet 1 arc-min bathymetry, inside GSAs 1-11; legal coordinates where the act gives them (Gulf of Lion FRA). Seagrass from the habitat map of the model (EUSeaMap modelled habitats): present-day extent, also for earlier years. Areas overlap: the sum of areas is not the protected area. Update after editing the tables: source(\"WMed-EwEbuilder/make_management_footprints.R\"). Download all tables: Results card, Management measures (.zip)."))),
     tags$details(class = "card mb-3", id = "wm-fg-explorer",
       tags$summary(class = "card-header py-2", tags$strong("FG explorer")),
       tags$div(class = "wm-help px-3 pt-2", "One group's Ecosim series from the workbook."),
@@ -597,6 +638,88 @@ tagList(
     tags$div(class = "wm-results", uiOutput("results"))),
 
   ## Survey hauls map (Results): Leaflet, drawn from the server's
+  ## Management measures explorer: Leaflet map of spatial_footprints.geojson,
+  ## filtered in the page (year, country, gear, restriction); made on first open.
+  tags$script(HTML(r"---(
+(function () {
+  var map = null, layer = null, data = null;
+  var STY = { full: { color: '#D55E00', dash: null }, seasonal: { color: '#E69F00', dash: '6 4' },
+              cap: { color: '#0072B2', dash: null }, habitat: { color: '#009E73', dash: null } };
+  function kind(p) {
+    var t = (p.restriction_type || '').toLowerCase();
+    if (t.indexOf('seasonal') !== -1) return 'seasonal';
+    if (t.indexOf('cap') !== -1) return 'cap';
+    if ((p.rule_type || p.spatial_id || '').indexOf('SR00') === 0 && /seagrass/i.test(p.area_name || '')) return 'habitat';
+    return 'full';
+  }
+  function yr(d, end) { if (!d) return end ? 9999 : -9999; var y = parseInt(String(d).slice(0, 4), 10); return isNaN(y) ? (end ? 9999 : -9999) : y; }
+  function esc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }).replace(/\|/g, ', '); }
+  function keep(p) {
+    var all = document.getElementById('mg_all').checked, y = +document.getElementById('mg_year').value;
+    if (!all && (yr(p.start_date, false) > y || yr(p.end_date, true) < y)) return false;
+    var c = document.getElementById('mg_country').value; if (c && ('|' + (p.country || '') + '|').indexOf('|' + c + '|') === -1) return false;
+    var g = document.getElementById('mg_gear').value;
+    if (g && !g.split('|').some(function (k) { return ('|' + (p.restricted_gear || '') + '|').indexOf('|' + k + '|') !== -1; })) return false;
+    var t = document.getElementById('mg_type').value; if (t && kind(p) !== t) return false;
+    return true;
+  }
+  function popup(p) {
+    var now = new Date().getFullYear(), active = yr(p.end_date, true) >= now;
+    return '<div style="max-width:340px;font-size:12px"><b>' + esc(p.measure_name) + '</b><br>' +
+      '<span style="color:' + (active ? '#1a7f37' : '#6B6B6B') + ';font-weight:600">' + (active ? 'In force now' : 'Historical (ended ' + esc(p.end_date) + ')') + '</span><br>' +
+      '<b>Area:</b> ' + esc(p.area_name) + ' (' + esc(p.area_km2) + ' km&sup2;)<br>' +
+      '<b>Authority:</b> ' + esc(p.management_authority) + ' &middot; <b>binding:</b> ' + esc(p.legally_binding) + '<br>' +
+      '<b>Country:</b> ' + esc(p.country) + ' &middot; <b>GSA:</b> ' + esc(p.gsa) + '<br>' +
+      '<b>Fleets:</b> ' + esc(p.fleet) + '<br><b>Gears:</b> ' + esc(p.restricted_gear) + '<br>' +
+      '<b>Species:</b> ' + esc(p.target_species) + '<br>' +
+      '<b>From</b> ' + esc(p.start_date) + ' <b>to</b> ' + (p.end_date ? esc(p.end_date) : 'in force') + ' &middot; ' + esc(p.temporal_scope) + '<br>' +
+      '<b>Restriction:</b> ' + esc(p.restriction_type) + ': ' + esc(p.restriction_description) + '<br>' +
+      '<b>Legal text:</b> ' + esc(p.measure_description) + '<br>' +
+      '<b>Reference:</b> ' + esc(p.regulation_reference) + ', ' + esc(p.legal_reference) + '<br>' +
+      (p.official_source_url ? '<a href="' + esc(p.official_source_url) + '" target="_blank" rel="noopener">Official source</a><br>' : '') +
+      '<span style="color:#6B6B6B">Geometry: ' + esc(p.geometry_source) + ' (confidence ' + esc(p.geometry_confidence) + ')</span></div>';
+  }
+  function draw() {
+    if (!map) return;
+    document.getElementById('mg_year_lab').textContent = document.getElementById('mg_all').checked ? 'all' : document.getElementById('mg_year').value;
+    if (layer) map.removeLayer(layer);
+    var n = 0, area = 0;
+    layer = L.geoJSON(data, {
+      filter: function (f) { var k = keep(f.properties); if (k) { n++; area += +f.properties.area_km2 || 0; } return k; },
+      style: function (f) { var s = STY[kind(f.properties)]; return { color: s.color, weight: 1.6, dashArray: s.dash, fillColor: s.color, fillOpacity: 0.25 }; },
+      onEachFeature: function (f, l) { l.bindPopup(popup(f.properties), { maxWidth: 360 });
+        l.bindTooltip(esc(f.properties.area_name), { sticky: true }); }
+    }).addTo(map);
+    document.getElementById('wm-mgmt-info').textContent = n + ' area(s) shown' + (n ? ' (overlapping; listed areas sum to ' + Math.round(area).toLocaleString() + ' km\u00b2, not the protected area)' : '') + '.';
+  }
+  function ensure() {
+    if (map) return true;
+    var box = document.getElementById('wm-mgmt-box');
+    if (typeof L === 'undefined' || !document.getElementById('wm-mgmt-map') || !box || !box.open) return false;
+    try { data = JSON.parse(document.getElementById('wm-mgmt-geojson').textContent); } catch (e) { data = null; }
+    if (!data) { document.getElementById('wm-mgmt-map').innerHTML = '<div style="padding:1rem">No spatial_footprints.geojson yet: run source("WMed-EwEbuilder/make_management_footprints.R") from the repository folder.</div>'; return false; }
+    map = L.map('wm-mgmt-map', { zoomSnap: 0.25 }).setView([40, 4], 5);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles &copy; Esri - GEBCO, NOAA, Garmin', maxZoom: 10 }).addTo(map);
+    map.createPane('mgLand'); map.getPane('mgLand').style.zIndex = 380;
+    try { var land = JSON.parse(document.getElementById('wm-land-geojson').textContent);
+      if (land) L.geoJSON(land, { pane: 'mgLand', interactive: false, style: { color: '#7a7466', weight: 0.6, fillColor: '#e9e4d8', fillOpacity: 1 } }).addTo(map); } catch (e) {}
+    try { var gsa = JSON.parse(document.getElementById('wm-gsa-geojson').textContent);
+      if (gsa) L.geoJSON(gsa, { interactive: false, style: { color: '#0b4f6c', weight: 1, dashArray: '5 4', fill: false } }).addTo(map); } catch (e) {}
+    var lg = L.control({ position: 'bottomright' });
+    lg.onAdd = function () { var d = L.DomUtil.create('div', 'wm-legend');
+      d.innerHTML = '<i style="background:#D55E00"></i>Full prohibition<br><i style="background:#E69F00"></i>Seasonal closure (dashed)<br>' +
+                    '<i style="background:#009E73"></i>Habitat (seagrass)<br><i style="background:#0072B2"></i>Effort cap (FRA)'; return d; };
+    lg.addTo(map);
+    setTimeout(function () { map.invalidateSize(); }, 50);
+    return true;
+  }
+  document.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'wm-mgmt-box' && e.target.open) { if (ensure()) draw(); } }, true);
+  ['mg_year', 'mg_all', 'mg_country', 'mg_gear', 'mg_type'].forEach(function (id) {
+    document.addEventListener('input', function (e) { if (e.target && e.target.id === id) draw(); });
+    document.addEventListener('change', function (e) { if (e.target && e.target.id === id) draw(); });
+  });
+})();
+)---")),
   ## "wm_haul_map" message; created when its box is first opened.
   tags$script(HTML(r"---(
 (function () {
@@ -717,6 +840,7 @@ tagList(
   ")),
   tags$script(type = "application/json", id = "wm-gsa-geojson", HTML(.gsa_geojson)),
   tags$script(type = "application/json", id = "wm-land-geojson", HTML(.land_geojson)),
+  tags$script(type = "application/json", id = "wm-mgmt-geojson", HTML(.mgmt_geojson)),
   tags$script(HTML(r"---(
 (function () {
   var UNSURVEYED = [3, 4, 12];

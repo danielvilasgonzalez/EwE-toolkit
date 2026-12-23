@@ -30,6 +30,7 @@ suppressPackageStartupMessages({ library(shiny); library(data.table); library(gg
 .repo <- local({ d <- normalizePath(.app_dir); for (i in 1:5) { if (file.exists(file.path(d, "WMed-EwEbuilder", "lib_ewe_runner.R"))) break; d <- dirname(d) }; d })
 source(file.path(.repo, "WMed-EwEbuilder", "lib_ewe_runner.R"))
 source(file.path(.repo, "shared", "suite_style.R"))          # the look of the EwE tool suite
+source(file.path(.repo, "shared", "figure_style.R"))         # wm_theme(): the shared figure style
 out_dir <- tryCatch({ source(file.path(.repo, "WMed-EwEbuilder", "wmed_paths.R")); wmed_set_paths(git_dir = .repo, quiet = TRUE); get("out_dir", envir = .GlobalEnv) },
                     error = function(e) NA_character_)
 if (is.null(out_dir) || is.na(out_dir)) out_dir <- path.expand("~/WMed_EwE_output")
@@ -432,8 +433,8 @@ server <- function(input, output, session) {
     x[, ref := id == input$bt_ref]
     ggplot(x, aes(year, value, group = id, colour = run)) + geom_line(data = x[ref == FALSE], linewidth = 0.7) +
       geom_line(data = x[ref == TRUE], colour = "black", linewidth = 1.4) +
-      labs(title = paste(input$bt_group, "- all runs of the batch (black: reference)"), x = NULL, y = "t/km2", colour = NULL) +
-      theme_minimal(base_size = 12) + theme(legend.position = "bottom") + guides(colour = guide_legend(ncol = 2)) })
+      labs(title = paste(input$bt_group, "- all runs of the batch (black: reference)"), x = NULL, y = .unit(input$bt_src), colour = NULL) +
+      wm_theme(base_size = 12) + theme(legend.position = "bottom") + guides(colour = guide_legend(ncol = 2)) })
   bt_last <- reactive({ x <- bt_data(); req(nrow(x), input$bt_ref)
     ly <- x[, .(ly = max(year)), by = id][, min(ly)]
     v <- x[abs(year - ly) < 0.5, .(value = mean(value)), by = .(id, run, group)]
@@ -446,7 +447,7 @@ server <- function(input, output, session) {
       geom_text(aes(label = sprintf("%+.0f", pct)), size = 3) +
       scale_fill_gradient2(low = "#b2182b", mid = "white", high = "#2166ac", name = "% vs reference") +
       labs(title = sprintf("Change against the reference run, year %d", v$year[1]), x = NULL, y = NULL) +
-      theme_minimal(base_size = 12) + theme(axis.text.x = element_text(angle = 45, hjust = 1)) })
+      wm_theme(base_size = 12) + theme(axis.text.x = element_text(angle = 45, hjust = 1)) })
   output$bt_table <- renderTable({ v <- bt_last(); req(nrow(v)); dcast(v, run ~ group, value.var = "pct", fun.aggregate = function(z) round(mean(z), 1)) })
   output$bt_dl <- downloadHandler(function() paste0("batch_", gsub("[^A-Za-z0-9]+", "_", input$bt_batch), ".csv"),
                                   function(file) fwrite(bt_last()[, .(run, id, group, year, value, reference = ref, pct_vs_reference = round(pct, 2))], file))
@@ -487,10 +488,12 @@ server <- function(input, output, session) {
     validate(need(file.exists(p), paste("Map not found:", p)))
     a <- ewer_read_asc(p)
     ggplot(a, aes(x, y, fill = value)) + geom_tile() + coord_equal(expand = FALSE) + scale_fill_viridis_c(na.value = "grey92", name = NULL) +
-      labs(title = paste(input$inp_ds, "-", input$inp_date), subtitle = p, x = NULL, y = NULL) + theme_minimal(base_size = 12) })
+      labs(title = paste(input$inp_ds, "-", input$inp_date), subtitle = p, x = NULL, y = NULL) + wm_theme(base_size = 12) })
 
   ## --- results of a run ---------------------------------------------------------------------
   .cache <- new.env()
+  ## y-axis unit of a result source: Ecosim/Ecospace biomass t/km2, catch t/km2/year
+  .unit <- function(src) if (identical(src, "sim_c")) "Catch (t/km2/year)" else "Biomass (t/km2)"
   run_data <- function(id) {
     if (is.null(id) || !nzchar(id)) return(NULL)
     if (!is.null(.cache[[id]])) return(.cache[[id]])
@@ -517,13 +520,13 @@ server <- function(input, output, session) {
   output$res_ts <- renderPlot({ d <- run_data(input$res_run); req(d, length(input$res_groups))
     sim <- if (input$res_what == "Biomass") d$sim_b else d$sim_c
     a <- sim[group %in% input$res_groups, .(year, group, value, source = "Ecosim")]
-    b <- d$spc[what == input$res_what & name %in% input$res_groups, .(year, group = name, value, source = "Ecospace (mean over cells)")]
+    b <- d$spc[what == input$res_what & name %in% input$res_groups, .(year, group = name, value, source = "Ecospace (mean of water cells, not area-weighted)")]
     x <- rbind(a, b)[!is.na(group) & is.finite(value)]
     validate(need(nrow(x) > 0, "No results of these groups in this run (did the run finish? see its log in tab 3)."))
     ggplot(x, aes(year, value, colour = source)) + geom_line(linewidth = 0.8) + facet_wrap(~group, scales = "free_y") +
-      scale_colour_manual(values = c("Ecosim" = "#0b4f6c", "Ecospace (mean over cells)" = "#e07b00")) +
-      labs(x = NULL, y = paste(input$res_what, "(t/km2)"), colour = NULL, title = paste(d$id, "-", input$res_what)) +
-      theme_minimal(base_size = 13) + theme(legend.position = "bottom")
+      scale_colour_manual(values = c("Ecosim" = "#0b4f6c", "Ecospace (mean of water cells, not area-weighted)" = "#e07b00")) +
+      labs(x = NULL, y = paste(input$res_what, if (input$res_what == "Catch") "(t/km2/year)" else "(t/km2)"), colour = NULL, title = paste(d$id, "-", input$res_what)) +
+      wm_theme(base_size = 13) + theme(legend.position = "bottom")
   })
   output$res_map <- renderPlot({ d <- run_data(input$res_run); req(d, input$map_name)
     wv <- input$map_what; nv <- input$map_name
@@ -535,7 +538,7 @@ server <- function(input, output, session) {
     ggplot(a, aes(x, y, fill = value)) + geom_tile() + coord_equal(expand = FALSE) +
       scale_fill_viridis_c(na.value = "grey92", name = what) +
       labs(title = sprintf("%s - %s, %s", name, what, if (length(yy)) sprintf("%.0f", floor(yy)) else paste("step", mf$step)), x = NULL, y = NULL) +
-      theme_minimal(base_size = 13)
+      wm_theme(base_size = 13)
   })
 
   ## --- 5 Compare ----------------------------------------------------------------------------
@@ -552,7 +555,7 @@ server <- function(input, output, session) {
     ggplot(x, aes(year, value, colour = run, linewidth = run)) + geom_line() + facet_wrap(~group, scales = "free_y") +
       scale_colour_manual(values = stats::setNames(c("grey55", "#d73027"), sort(unique(x$run)))) +
       scale_linewidth_manual(values = stats::setNames(c(2, 0.8), sort(unique(x$run))), guide = "none") +
-      labs(x = NULL, y = "t/km2", colour = NULL) + theme_minimal(base_size = 13) + theme(legend.position = "bottom") })
+      labs(x = NULL, y = .unit(input$cmp_src), colour = NULL) + wm_theme(base_size = 13) + theme(legend.position = "bottom") })
   output$cmp_table <- renderTable({ x <- cmp_ts(); req(nrow(x))
     ly <- x[, .(ly = max(year)), by = run][, min(ly)]
     w <- dcast(x[abs(year - ly) < 0.5], group ~ substr(run, 1, 1), value.var = "value", fun.aggregate = mean)
@@ -569,13 +572,16 @@ server <- function(input, output, session) {
     st <- s[min(max(1, input$cmp_step_i %||% length(s)), length(s))]
     ma <- ewer_read_asc(a$maps[what == w & name == n & step == st, file][1]); mb <- ewer_read_asc(b$maps[what == w & name == n & step == st, file][1])
     yy <- .step_year(a)[step == st, year]; ttl <- sprintf("%s - %s, %s", n, w, if (length(yy)) sprintf("%.0f", floor(yy)) else paste("step", st))
+    validate(need(nrow(ma) == nrow(mb) && isTRUE(all.equal(ma$x, mb$x)) && isTRUE(all.equal(ma$y, mb$y)),
+                  "The two runs' maps are not on the same grid (different models or base maps): no cell-by-cell difference."))
     both <- rbind(ma[, panel := "A"], mb[, panel := "B"])
     dd <- ma[, .(x, y, diff = mb$value - value)]
+    dlim <- max(abs(dd$diff), na.rm = TRUE); if (!is.finite(dlim) || dlim == 0) dlim <- 1
     g1 <- ggplot(both, aes(x, y, fill = value)) + geom_tile() + facet_wrap(~panel) + coord_equal(expand = FALSE) +
-      scale_fill_viridis_c(na.value = "grey92", name = w) + labs(title = ttl, x = NULL, y = NULL) + theme_minimal(base_size = 12) + theme(legend.position = "bottom")
+      scale_fill_viridis_c(na.value = "grey92", name = w) + labs(title = ttl, x = NULL, y = NULL) + wm_theme(base_size = 12) + theme(legend.position = "bottom")
     g2 <- ggplot(dd, aes(x, y, fill = diff)) + geom_tile() + coord_equal(expand = FALSE) +
-      scale_fill_gradient2(low = "#b2182b", mid = "white", high = "#2166ac", na.value = "grey92", name = "B - A") +
-      labs(title = "Difference", x = NULL, y = NULL) + theme_minimal(base_size = 12) + theme(legend.position = "bottom")
+      scale_fill_gradient2(low = "#b2182b", mid = "white", high = "#2166ac", na.value = "grey92", name = "B - A", limits = c(-dlim, dlim)) +
+      labs(title = "Difference", x = NULL, y = NULL) + wm_theme(base_size = 12) + theme(legend.position = "bottom")
     if (requireNamespace("patchwork", quietly = TRUE)) patchwork::wrap_plots(g1, g2, widths = c(2, 1)) else g1
   })
 }

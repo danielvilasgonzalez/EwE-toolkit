@@ -13,6 +13,7 @@
 
 ## Paths: found by wmed_paths.R, the same way run_pipeline_demo.R finds them.
 .git_dir <- normalizePath("..")   # this .qmd sits in <git_dir>/scripts
+if (!exists("wm_theme", mode = "function")) source(file.path(.git_dir, "shared", "figure_style.R"), local = TRUE)   # shared figure style
 source(file.path(.git_dir, "WMed-EwEbuilder", "wmed_paths.R"), local = TRUE)
 .paths <- wmed_find_paths(.git_dir)  # config.local.R > config.R > standard pCloud Drive place
 ## Paths shown on the page: the real full path on this computer (e.g.
@@ -368,7 +369,7 @@ output$esp_view_plot_ui <- renderUI({
   assign(key, g, envir = .esp_land_memo); g
 }
 .esp_theme <- function(base = 12) {
-  ggplot2::theme_minimal(base_size = base) +
+  wm_theme(base_size = base) +
     ggplot2::theme(panel.background = ggplot2::element_rect(fill = "#EEF3F7", colour = NA),
                    panel.grid = ggplot2::element_line(colour = "white", linewidth = 0.3),
                    panel.border = ggplot2::element_rect(colour = "grey60", fill = NA, linewidth = 0.4),
@@ -443,7 +444,7 @@ output$esp_view_plot_ui <- renderUI({
     ggplot2::geom_line(data = ser, ggplot2::aes(t, value, colour = scenario), linewidth = 0.25, alpha = 0.35) +
     ggplot2::geom_line(data = ann[order(scenario, t)], ggplot2::aes(t, value, colour = scenario), linewidth = 1.1) +
     ggplot2::scale_colour_manual(values = cols, labels = setNames(lab, lev), name = NULL) +
-    ggplot2::labs(y = "map mean", x = NULL) + ggplot2::theme_minimal(base_size = base) +
+    ggplot2::labs(y = "map mean", x = NULL) + wm_theme(base_size = base) +
     ggplot2::theme(legend.position = "top", panel.grid.minor = ggplot2::element_blank(), axis.title.y = ggplot2::element_text(size = base * 0.8))
   if (length(lev) > 1 && is.finite(hy)) p <- p + ggplot2::geom_vline(xintercept = hy + 1, linetype = "dotted", colour = "grey40")
   if (!is.null(mark)) p <- p + ggplot2::geom_vline(xintercept = mark, colour = "firebrick", linewidth = 0.8)
@@ -640,12 +641,12 @@ output$esp_scen_plot <- renderPlot({
     ggplot2::geom_line(linewidth = 1) +
     ggplot2::facet_wrap(~vlab, scales = "free_y", ncol = min(2, length(vs))) +
     ggplot2::scale_colour_manual(values = .esp_scol[lev], labels = .esp_scen_label[lev], name = NULL) +
-    ggplot2::labs(x = NULL, y = NULL) + ggplot2::theme_minimal(base_size = 14) +
+    ggplot2::labs(x = NULL, y = NULL) + wm_theme(base_size = 14) +
     ggplot2::theme(legend.position = "top", panel.grid.minor = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "bold", hjust = 0),
                    panel.border = ggplot2::element_rect(colour = "grey70", fill = NA))
 })
 ## --- ggplot helpers shared by the explorers --------------------------------
-.gg_th <- function(base = 12, legend = "bottom") ggplot2::theme_minimal(base_size = base) +
+.gg_th <- function(base = 12, legend = "bottom") wm_theme(base_size = base) +
   ggplot2::theme(legend.position = legend, legend.title = ggplot2::element_blank(), legend.text = ggplot2::element_text(size = base * 0.85),
                  panel.grid.minor = ggplot2::element_blank(), panel.grid.major = ggplot2::element_line(colour = "grey92", linewidth = 0.4),
                  panel.border = ggplot2::element_rect(colour = "grey80", fill = NA, linewidth = 0.4),
@@ -1803,6 +1804,26 @@ makeActiveBinding(".diet_path", function() if (!is.na(.out_dir)) file.path(.out_
 .stamp <- function() format(Sys.time(), "%Y%m%d")
 ## Fisheries management measures (data/management_measures/: tables, polygons and, once made,
 ## the closure maps on the common grids, e.g. for Ecospace MPAs): all files of the folder in one zip
+## --- Ecopath inputs explorer: checks of the workbook (lib_ecopath_checks.R) ---
+source(file.path(.git_dir, "WMed-EwEbuilder", "lib_ecopath_checks.R"), local = TRUE)
+.ec_checks <- reactive({ run_state(); x <- ecopath_read_inputs(.wb_path); if (is.null(x)) return(NULL); ecopath_input_checks(x) })
+output$ec_summary <- renderUI({
+  ch <- .ec_checks(); if (is.null(ch)) return(tags$div(class = "wm-help", "No workbook yet: run the pipeline first."))
+  tags$p(class = "mb-1", sprintf("%d FGs: %d with an error, %d with a warning. EE above 1 in %d of %d groups with B and P/B (predation alone in %d, catch alone in %d).",
+    nrow(ch), sum(ch$severity == "error"), sum(ch$severity == "warn"), sum(ch$EE > 1, na.rm = TRUE), sum(is.finite(ch$EE)),
+    sum(ch$EE_pred > 1, na.rm = TRUE), sum(ch$EE_fish > 1, na.rm = TRUE)))
+})
+output$ec_table <- DT::renderDT({
+  ch <- .ec_checks(); req(ch)
+  if (isTRUE(input$ec_flagged)) ch <- ch[severity != "ok"]
+  num <- c("B", "PB", "QB", "PQ", "EE_input", "landings", "discards", "catch", "F", "EE", "EE_pred", "EE_fish", "diet_sum", "cannibalism")
+  DT::datatable(ch, rownames = FALSE, filter = "top", options = list(pageLength = 25, scrollX = TRUE, order = list(list(17, "asc")))) |>
+    DT::formatSignif(num, 3) |>
+    DT::formatStyle("severity", target = "row", backgroundColor = DT::styleEqual(c("error", "warn"), c("#fde2e1", "#fff4d6")))
+})
+output$dl_ecopath_checks <- downloadHandler(function() paste0("ecopath_input_checks_", .stamp(), ".csv"),
+  function(file) { ch <- .ec_checks(); req(ch); fwrite(ch, file, sep = ";", dec = ",") })
+
 output$dl_mgmt <- downloadHandler(function() paste0("management_measures_", .stamp(), ".zip"), function(file) {
   d <- file.path(.git_dir, "data", "management_measures")
   if (!dir.exists(d)) stop("Folder not found: ", d)
@@ -2464,7 +2485,7 @@ observe({
   cols <- c("Biomass" = "#0072B2", "Biomass without q" = "#56B4E9", "Catches" = "#D55E00", "Discards" = "#009E73")
   sc <- function(keys) ggplot2::scale_colour_manual(values = cols[keys], limits = keys, breaks = keys, drop = FALSE, name = NULL,
                                                     guide = ggplot2::guide_legend(override.aes = list(linewidth = 1.1, size = 2)))
-  th <- ggplot2::theme_minimal(base_size = 11) +
+  th <- wm_theme(base_size = 11) +
     ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 11),
                    plot.title = ggplot2::element_text(size = 12, face = "bold"),
                    plot.subtitle = ggplot2::element_text(size = 9, colour = "grey30"),
@@ -2706,7 +2727,7 @@ observeEvent(list(input$fg_explore, .sp_series_fg()), {
   e <- .ecopath_b(); r0 <- if (!is.null(e)) e[e$FG_num == as.integer(input$fg_explore), ][1, ] else NULL
   band <- if (!is.null(r0) && nrow(r0) && is.finite(r0$y0))
     ggplot2::annotate("rect", xmin = r0$y0 - 0.5, xmax = r0$y1 + 0.5, ymin = -Inf, ymax = Inf, fill = "grey60", alpha = 0.15) else NULL
-  th <- ggplot2::theme_minimal(base_size = 11) +
+  th <- wm_theme(base_size = 11) +
     ggplot2::theme(legend.position = "right", legend.text = ggplot2::element_text(size = 10, face = "italic"),
                    plot.title = ggplot2::element_text(size = 12, face = "bold"), plot.subtitle = ggplot2::element_text(size = 9, colour = "grey30"))
   if (identical(input$fg_explore_sp_view, "share")) {
@@ -2966,7 +2987,7 @@ output$hm_trend <- renderPlot({
     ggplot2::geom_line(colour = "#1b7f9e") + ggplot2::geom_point(colour = "#1b7f9e", size = 1.6) +
     { yr <- .hm_years(); if (is.finite(yr[1])) { if (yr[1] == yr[2]) ggplot2::geom_vline(xintercept = yr[1], colour = "#d1495b", linetype = "dashed") else
         ggplot2::annotate("rect", xmin = yr[1] - 0.5, xmax = yr[2] + 0.5, ymin = -Inf, ymax = Inf, fill = "#d1495b", alpha = 0.12) } } +
-    ggplot2::labs(x = NULL, y = "t/km² per haul") + ggplot2::theme_minimal(base_size = 11)
+    ggplot2::labs(x = NULL, y = "t/km² per haul") + wm_theme(base_size = 11)
 }, res = 96)
 
 ## --- Load a settings file (presets) -------------------------------------

@@ -27,3 +27,23 @@ test_that("arguments with spaces reach docker as one argument", {
   out <- .ewer_sys(c("--mount", "type=bind,source=/a folder/with spaces,target=/in"))
   expect_equal(out, c("[--mount]", "[type=bind,source=/a folder/with spaces,target=/in]"))
 })
+
+test_that("05b maps onto a coarser Ecospace grid are area means, onto a finer one bilinear", {
+  skip_if_not_installed("terra"); source(file.path(REPO, "WMed-EwEbuilder", "lib_ewe_runner.R"), local = TRUE)
+  src <- terra::rast(ncols = 20, nrows = 20, xmin = 0, xmax = 2, ymin = 40, ymax = 42, crs = "EPSG:4326")
+  terra::values(src) <- rep(1:20, times = 20)                     # value = column number (west to east)
+  f_in <- tempfile(fileext = ".asc"); terra::writeRaster(src, f_in, overwrite = TRUE, NAflag = -9999)
+  g <- list(ncols = 2, nrows = 2, xll = 0, yll = 40, cellsize = 1)
+  f_out <- tempfile(fileext = ".asc"); .ewer_regrid(f_in, g, f_out)
+  m <- ewer_read_asc(f_out)
+  expect_equal(sort(unique(round(m$value, 6))), c(5.5, 15.5))     # mean of columns 1-10 and 11-20
+})
+
+test_that("an ASCII map is read with its first row at the top", {
+  source(file.path(REPO, "WMed-EwEbuilder", "lib_ewe_runner.R"), local = TRUE)
+  f <- tempfile(fileext = ".asc")
+  writeLines(c("ncols 2", "nrows 2", "xllcorner 0", "yllcorner 40", "cellsize 1", "NODATA_value -9999", "1 2", "3 -9999"), f)
+  a <- ewer_read_asc(f)
+  expect_equal(a[x == 0.5 & y == 41.5]$value, 1); expect_equal(a[x == 1.5 & y == 41.5]$value, 2)
+  expect_equal(a[x == 0.5 & y == 40.5]$value, 3); expect_true(is.na(a[x == 1.5 & y == 40.5]$value))
+})

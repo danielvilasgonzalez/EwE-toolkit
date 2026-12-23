@@ -55,6 +55,7 @@ if (!exists("git_dir", envir = .GlobalEnv, inherits = FALSE) || !exists("pcloud_
   wmed_set_paths(git_dir = dirname(.this_dir_cg))
 }
 source(file.path(git_dir, "WMed-EwEbuilder", "lib_common_grids.R"))
+if (!exists("wm_theme", mode = "function")) source(file.path(git_dir, "shared", "figure_style.R"))   # shared figure style (wm_theme)
 
 .cg_default <- function(name, value) if (!exists(name, envir = .GlobalEnv, inherits = FALSE)) assign(name, value, envir = .GlobalEnv)
 .cg_default("COMMON_GRID_DIR", file.path(git_dir, "grids"))
@@ -146,7 +147,7 @@ tryCatch({
     scale_colour_manual(values = pal, labels = setNames(boxes$label, boxes$region), name = NULL) +
     coord_sf(xlim = c(-7, 18), ylim = c(34, 46), expand = FALSE) +
     labs(title = "Common grid regions (boxes snapped to whole degrees)", x = NULL, y = NULL) +
-    theme_bw(base_size = 15) + theme(plot.background = element_rect(fill = "white", colour = NA), legend.position = "bottom",
+    wm_theme(base_size = 15) + theme(plot.background = element_rect(fill = "white", colour = NA), legend.position = "bottom",
                                      legend.text = element_text(size = 11)) +
     guides(colour = guide_legend(ncol = 2))
   ## depth of each region at 5' (or its finest resolution)
@@ -163,7 +164,7 @@ tryCatch({
       scale_fill_viridis_c(option = "mako", direction = -1, trans = "sqrt", name = "Depth (m)", limits = lim, breaks = c(50, 200, 1000, 2500)) +
       coord_sf(xlim = c(e$xllcorner, e$xmax), ylim = c(e$yllcorner, e$ymax), expand = FALSE) +
       labs(title = k, x = NULL, y = NULL) +
-      theme_bw(base_size = 13) + theme(plot.background = element_rect(fill = "white", colour = NA), axis.text = element_text(size = 8),
+      wm_theme(base_size = 13) + theme(plot.background = element_rect(fill = "white", colour = NA), axis.text = element_text(size = 8),
                                        plot.title = element_text(size = 13, face = "bold"))
   })
   p2 <- patchwork::wrap_plots(p2, ncol = 4, guides = "collect") & theme(legend.key.height = unit(1.4, "cm"))

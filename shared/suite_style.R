@@ -22,8 +22,8 @@ SUITE_PALETTE <- list(
   wmed_ewebuilder = c(dark = "#0b4f6c", mid = "#1b7f9e", light = "#5aa0d8", pale = "#cfe6f7"),
   dietminer       = c(dark = "#0b5d55", mid = "#178a7b", light = "#3fb3a0", pale = "#d4efe8"),
   ecospacerunner  = c(dark = "#283a8c", mid = "#3f56b5", light = "#6f86d6", pale = "#dde3f7"),
-  validewe        = c(dark = "#7a3e0c", mid = "#b45f13", light = "#e39a45", pale = "#fbe7cf"))
-SUITE_APPS <- c(wmed_ewebuilder = "WMed-EwEbuilder", dietminer = "DietMiner", ecospacerunner = "EcospaceRunner", validewe = "ValidEwE")
+  diagnosewe        = c(dark = "#7a3e0c", mid = "#b45f13", light = "#e39a45", pale = "#fbe7cf"))
+SUITE_APPS <- c(wmed_ewebuilder = "WMed-EwEbuilder", dietminer = "DietMiner", ecospacerunner = "EcospaceRunner", diagnosewe = "DiagnosEwE")
 
 ## logos and icons served at suite-img/ (WMed-EwEbuilder/images of the repository)
 suite_resources <- function(repo) {

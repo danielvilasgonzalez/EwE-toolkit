@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use the EwE-toolkit (WMed-EwEbuilder, DietMiner, EcospaceRunner), please cite it as below, together with the data sources listed in data_catalogue.csv."
-title: "EwE-toolkit: tools for Ecopath with Ecosim ecosystem modelling (WMed-EwEbuilder, DietMiner, EcospaceRunner, ValidEwE)"
+title: "EwE-toolkit: tools for Ecopath with Ecosim ecosystem modelling (WMed-EwEbuilder, DietMiner, EcospaceRunner, DiagnosEwE)"
 type: software
 license: EUPL-1.2
 authors:

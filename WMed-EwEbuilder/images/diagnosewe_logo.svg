@@ -9,7 +9,7 @@
     <circle cx="86" cy="18" r="30" fill="#b45f13" stroke="#ffffff" stroke-width="6"/>
     <path d="M72 18 L83 30 L102 6" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="580" y="182" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="84" font-weight="bold" fill="#7a3e0c">Valid<tspan fill="#b45f13" font-weight="normal">EwE</tspan></text>
-  <text x="584" y="236" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="29" fill="#b45f13">Validation of Ecopath, Ecosim and Ecospace models</text>
-  <text x="584" y="280" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="25" fill="#e39a45">time series · stock assessments · maps · skill</text>
+  <text x="580" y="182" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="84" font-weight="bold" fill="#7a3e0c">Diagnos<tspan fill="#b45f13" font-weight="normal">EwE</tspan></text>
+  <text x="584" y="236" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="29" fill="#b45f13">Diagnostics of Ecopath, Ecosim and Ecospace models</text>
+  <text x="584" y="280" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="25" fill="#e39a45">inputs · plausibility · fit · validation</text>
 </svg>

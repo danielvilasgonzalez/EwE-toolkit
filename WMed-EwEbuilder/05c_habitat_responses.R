@@ -65,6 +65,7 @@ if (!exists("out_dir", envir = .GlobalEnv, inherits = FALSE) || !exists("pcloud_
   wmed_set_paths(git_dir = dirname(.this_dir_hr))
 }
 if (!exists("git_dir", envir = .GlobalEnv, inherits = FALSE)) git_dir <- dirname(.this_dir_hr)
+if (!exists("wm_theme", mode = "function")) source(file.path(git_dir, "shared", "figure_style.R"))   # shared figure style (wm_theme)
 
 ## --- Settings (set before sourcing to change) --------------------------
 .hr_default <- function(name, value) if (!exists(name, envir = .GlobalEnv, inherits = FALSE)) assign(name, value, envir = .GlobalEnv)
@@ -317,7 +318,7 @@ if (!length(funs)) {
                     title = paste0("Response functions: ", drv),
                     caption = if (!is.null(hd) && nrow(hd)) paste0("Blue: AquaMaps response function per FG. Grey: ", if (drv == "depth") "depth of the water cells of the Ecospace base map (" else "mean of each monthly Ecospace driver map (",
                                                                   hd$base_map[1], "; tallest bar = 1).") else "Blue: AquaMaps response function per FG.") +
-      ggplot2::theme_bw(base_size = 14) + ggplot2::theme(legend.position = "top", plot.caption = ggplot2::element_text(hjust = 0, size = 11), strip.text = ggplot2::element_text(size = 9))
+      wm_theme(base_size = 14) + ggplot2::theme(legend.position = "top", plot.caption = ggplot2::element_text(hjust = 0, size = 11), strip.text = ggplot2::element_text(size = 9))
     nr <- ceiling(uniqueN(p$lab) / 6)
     ggplot2::ggsave(file.path(resp_dir, paste0("ecospace_response_", drv, ".png")), g, width = 18, height = 2.4 * nr + 1.5, dpi = 150, limitsize = FALSE)
   }, error = function(e) .hr_msg("plot ", drv, ": ", conditionMessage(e)))

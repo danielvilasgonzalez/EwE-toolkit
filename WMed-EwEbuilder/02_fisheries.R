@@ -273,6 +273,7 @@ ECOPATH_WORKBOOK_PATH <- file.path(out_dir, "ecopath_ecosim_inputs.xlsx")  # pat
 ## strata_area_by_area.csv for the model GSAs and area).
 csv_out_dir <- file.path(out_dir, "fisheries")
 source(file.path(git_dir, "WMed-EwEbuilder", "lib_output_tidy.R")); wmed_restore_intermediate(out_dir)   # intermediate tables back in place (see lib_output_tidy.R)
+if (!exists("wm_theme", mode = "function")) source(file.path(git_dir, "shared", "figure_style.R"))   # shared figure style (wm_theme)
 if (!dir.exists(csv_out_dir)) dir.create(csv_out_dir, recursive = TRUE)
 BIOMASS_CSV_DIR <- file.path(out_dir, "biomass")
 
@@ -8576,7 +8577,7 @@ validation_plots[["01_catches_per_FG"]] <- tryCatch({
          subtitle = paste0("Landings (blue) and discards (shaded) add up to the catch (red); t per year, whole model area. ",
                            uniqueN(d$FG_num), " FGs with catch (", nrow(no_catch), " without any catch not shown)"),
          x = NULL, y = "t / year", colour = NULL, fill = NULL) +
-    theme_bw(base_size = 12) +
+    wm_theme(base_size = 12) +
     theme(legend.position = "bottom", strip.text = element_text(size = 9.5, lineheight = 0.9, margin = margin(2, 2, 2, 2)),
           strip.background = element_rect(fill = "grey95"), axis.text = element_text(size = 9),
           panel.grid.minor = element_blank(), panel.spacing = unit(0.5, "lines"),
@@ -8592,7 +8593,7 @@ validation_plots[["02_catch_by_country_fleet"]] <- tryCatch({
     geom_vline(xintercept = STECF_FDI_START_YEAR, linetype = "dashed", color = "grey30") +
     labs(title = "Catch by country and fleet over time", subtitle = paste0("Dashed line = STECF FDI coverage starts (", STECF_FDI_START_YEAR, ")"),
          x = NULL, y = "t/year (all FG summed)", fill = "Fleet") +
-    theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+    wm_theme(base_size = 8) + theme(legend.position = "bottom")
 }, error = function(e) { message("[Validation plot 2] skipped - ", conditionMessage(e)); NULL })
 
 ## 3. Discards by Country x fleet over time, colored by data tier -
@@ -8631,7 +8632,7 @@ validation_plots[["03_discards_by_country_fleet"]] <- tryCatch({
     facet_wrap(~ Country, scales = "free_y") +
     labs(title = "Discards by country and fleet over time", subtitle = "Colored by which data tier supplied that cell's discard rate",
          x = NULL, y = "Discard_t/year (all FG, all fleets summed per point)", color = NULL) +
-    theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+    wm_theme(base_size = 8) + theme(legend.position = "bottom")
 }, error = function(e) { message("[Validation plot 3] skipped - ", conditionMessage(e)); NULL })
 
 ## 4. Fleet-composition proportions over time (fleet_prop_final) -
@@ -8646,7 +8647,7 @@ validation_plots[["04_fleet_proportions"]] <- tryCatch({
     scale_y_continuous(labels = function(x) paste0(round(x * 100), "%")) +
     labs(title = "Fleet-composition proportions over time", subtitle = paste0("Averaged across FG per Country x FleetType x Year - dashed line = STECF FDI starts (", STECF_FDI_START_YEAR, ")"),
          x = NULL, y = "Share of catch", fill = "Fleet") +
-    theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+    wm_theme(base_size = 8) + theme(legend.position = "bottom")
 }, error = function(e) { message("[Validation plot 4] skipped - ", conditionMessage(e)); NULL })
 
 ## 5. Effort by Country x fleet over time - FDI/SAU-hindcast for the
@@ -8729,7 +8730,7 @@ validation_plots[["05_effort_by_country_fleet"]] <- tryCatch({
                            "\nDotted line = 2017 (Morocco/Algeria/Tunisia FishMIP effort held flat after, creep still applied). ",
                            "Fleets with zero effort are not drawn."),
          x = NULL, y = "Effort index (first year = 1)") +
-    theme_minimal(base_size = 9) +
+    wm_theme(base_size = 9) +
     theme(plot.background = element_rect(fill = "white", colour = NA),
           panel.grid.minor = element_blank(), panel.grid.major.x = element_line(colour = "grey92"),
           strip.text = element_text(face = "bold", size = 10, hjust = 0),
@@ -8773,7 +8774,7 @@ validation_plots[["06_data_source_coverage"]] <- tryCatch({
     labs(title = "Fleet-split data source, by country and year",
          subtitle = "Share of each country's catch whose split among fleets comes from each source. EU countries: STECF FDI from 2014, SAU before (calibrated to FDI). Morocco, Algeria, Tunisia: SAU",
          x = NULL, y = "Share of catch", fill = NULL) +
-    theme_minimal(base_size = 8) + theme(legend.position = "bottom", panel.grid.minor = element_blank()) +
+    wm_theme(base_size = 8) + theme(legend.position = "bottom", panel.grid.minor = element_blank()) +
     guides(fill = guide_legend(nrow = 3))
 }, error = function(e) { message("[Validation plot 6] skipped - ", conditionMessage(e)); NULL })
 
@@ -8830,7 +8831,7 @@ validation_plots[["07_catch_by_fg_and_fleet"]] <- tryCatch({
     facet_wrap(~ paste0(FG_num, " - ", FG_name), scales = "free_y", labeller = ggplot2::label_wrap_gen(width = 28)) +
     labs(title = "Catch by functional group AND fleet over time", subtitle = paste0("Top ", length(top_fg_ids), " FG(s) by total catch, all countries summed"),
          x = NULL, y = "t/year", fill = "Fleet") +
-    theme_minimal(base_size = 7) + theme(legend.position = "bottom")
+    wm_theme(base_size = 7) + theme(legend.position = "bottom")
 }, error = function(e) { message("[Validation plot 7] skipped - ", conditionMessage(e)); NULL })
 
 validation_plots[["08_discards_by_fg_and_fleet"]] <- tryCatch({
@@ -8842,7 +8843,7 @@ validation_plots[["08_discards_by_fg_and_fleet"]] <- tryCatch({
     facet_wrap(~ paste0(FG_num, " - ", FG_name), scales = "free_y", labeller = ggplot2::label_wrap_gen(width = 28)) +
     labs(title = "Discards by functional group AND fleet over time", subtitle = paste0("Top ", length(top_fg_ids), " FG(s) by total catch, all countries summed"),
          x = NULL, y = "t/year", fill = "Fleet") +
-    theme_minimal(base_size = 7) + theme(legend.position = "bottom")
+    wm_theme(base_size = 7) + theme(legend.position = "bottom")
 }, error = function(e) { message("[Validation plot 8] skipped - ", conditionMessage(e)); NULL })
 
 validation_plots <- validation_plots[!sapply(validation_plots, is.null)]  # drop any plot that failed and returned NULL

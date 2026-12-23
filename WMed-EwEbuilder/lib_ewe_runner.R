@@ -213,7 +213,10 @@ ewer_builder_index <- function(scen_dir) {
   ov <- terra::intersect(terra::ext(r), terra::ext(t))
   if (is.null(ov)) stop("The 05b maps do not overlap the model's map area (model: lon ", round(g$xll, 2), " to ",
                         round(g$xll + g$ncols * g$cellsize, 2), ", lat ", round(g$yll, 2), " to ", round(g$yll + g$nrows * g$cellsize, 2), ")")
-  a <- terra::resample(r, t, method = "bilinear")
+  ## onto a coarser grid: area mean of the source cells; onto a finer or similar grid: bilinear
+  ## (the rule of the common grids, grids/README.md); cells still empty take the nearest value
+  coarser <- terra::res(r)[1] < 0.75 * g$cellsize
+  a <- terra::resample(r, t, method = if (coarser) "average" else "bilinear")
   b <- terra::resample(r, t, method = "near")
   a <- terra::cover(a, b)
   v <- terra::values(a, mat = FALSE); v[!is.finite(v)] <- -9999
@@ -232,7 +235,8 @@ ewer_builder_index <- function(scen_dir) {
 ##   - datasets in `map` (named: dataset -> 05b variable) take the 05b maps
 ##     (copied to out_dir/wmed_<variable>/, one file per month dated on the
 ##     1st; maps on another grid than the model's are resampled onto it:
-##     bilinear, cells still empty take the nearest 05b value, cells outside
+##     area mean onto a coarser grid, bilinear onto a finer one, cells still
+##     empty take the nearest 05b value, cells outside
 ##     the 05b area stay NODATA; the maps must overlap the model area)
 ##   - datasets in `mods` (named: dataset -> list(op = "+" or "x", value))
 ##     are changed: every map value + value, or x value (their own maps, or

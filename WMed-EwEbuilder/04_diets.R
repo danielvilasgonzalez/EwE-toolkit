@@ -231,6 +231,7 @@ assign("message", function(..., domain = NULL, appendLF = TRUE) {
 message("[Log] This run's console output is also being written to: ", .run_log_path)
 
 source(file.path(git_dir, "WMed-EwEbuilder/lib_survey_fg_density_functions.R"))  # for upsert_workbook_sheets() - writes Ecopath_diet into the same shared workbook
+if (!exists("wm_theme", mode = "function")) source(file.path(git_dir, "shared", "figure_style.R"))   # shared figure style (wm_theme)
 source(file.path(git_dir, "WMed-EwEbuilder/lib_worms_taxonomy_lookup.R"))  # worms_taxonomy_lookup(): classification of prey names nothing else matched
 source(file.path(git_dir, "WMed-EwEbuilder/lib_fishbase_diet_matrix.R"))  # MAISHA + FishBase/SeaLifeBase diet records -> FG diet matrix
 source(file.path(git_dir, "WMed-EwEbuilder/03b_ecobase.R"))  # for fetch_ecobase_raw_inputs()/WESTMED_BBOX (biomass/PB-QB fallback machinery, reused here - STEP 3c - for the EcoBase diet-matrix fallback) and fetch_ecobase_diet_matrix() added below in that same file
@@ -1695,7 +1696,7 @@ run_pipeline <- function(metaweb_path = METAWEB_XLSX_PATH,
       labs(title = "Diet composition matrix (Ecopath_diet)",
            subtitle = "Rows = prey FG, columns = predator FG (Ecopath layout), both in FG-number order (FG_WMed_2026.csv). Each column sums to ~1; colour = share of that prey in the predator's diet",
            x = "Predator FG", y = "Prey FG", fill = "Diet\nproportion") +
-      theme_minimal(base_size = 9) +
+      wm_theme(base_size = 9) +
       theme(axis.text.x.top = element_text(angle = 90, hjust = 0, vjust = 0.5, size = 8.5),
             axis.text.y = element_text(size = 8.5), panel.grid = element_blank(), legend.position = "right",
             plot.title = element_text(size = 16), plot.subtitle = element_text(size = 11),

@@ -20,11 +20,11 @@ WMed-EwEbuilder turns survey, fisheries, literature and ocean-model data into th
 |---|---|---|
 | <img src="WMed-EwEbuilder/images/dietminer_icon.png" alt="" height="40"> | [**DietMiner**](DietMiner/README.md) | Diets of marine organisms from the scientific and grey literature: checks what the diet database holds, finds new papers, reads their diet data with AI, validates it and adds it to the database |
 | <img src="WMed-EwEbuilder/images/ecospacerunner_icon.png" alt="" height="40"> | [**EcospaceRunner**](EcospaceRunner/README.md) | Ecospace simulations in space and time under different parameter configurations: single runs, batches, maps and comparisons |
-| <img src="WMed-EwEbuilder/images/validewe_icon.png" alt="" height="40"> | [**ValidEwE**](ValidEwE/README.md) *(planned)* | Validation of Ecopath, Ecosim and Ecospace results against the data |
+| <img src="WMed-EwEbuilder/images/diagnosewe_icon.png" alt="" height="40"> | [**DiagnosEwE**](DiagnosEwE/README.md) *(planned)* | Validation of Ecopath, Ecosim and Ecospace results against the data |
 
 ## How they connect
 
-WMed-EwEbuilder writes the inputs (workbook, EwE import files, driver maps, response functions) to the output folder. EcospaceRunner runs Ecospace with those driver maps and response functions. DietMiner adds diet records to the diet database that WMed-EwEbuilder reads for the diet matrix. ValidEwE will check the results of the runs against the data.
+WMed-EwEbuilder writes the inputs (workbook, EwE import files, driver maps, response functions) to the output folder. EcospaceRunner runs Ecospace with those driver maps and response functions. DietMiner adds diet records to the diet database that WMed-EwEbuilder reads for the diet matrix. DiagnosEwE will check the results of the runs against the data.
 
 All tools find the three folders (this repository, the shared data folder, the output folder) with `WMed-EwEbuilder/wmed_paths.R`, and share the common grids (`grids/`, made by `WMed-EwEbuilder/05g_common_grids.R`) so driver maps and Ecospace outputs line up between projects.
 
@@ -35,7 +35,7 @@ WMed-EwEbuilder/        the input builder: pipeline steps 01-07, the interactive
                         wmed_paths.R, lib_ewe_runner.R (EwE runner, used by EcospaceRunner), logos (images/)
 DietMiner/              diet mining app (app.R, lib_dietminer.R, example/)
 EcospaceRunner/         Ecospace simulation app (app.R)
-ValidEwE/               validation app (planned)
+DiagnosEwE/             diagnostics of EwE models (Ecopath first)
 shared/                 suite_style.R (the look shared by the apps) and home/ (the suite home that start.R opens)
 start.R                 starts the suite home: source("start.R")
 tests/testthat/         automated tests of the apps and shared functions: testthat::test_dir("tests/testthat")

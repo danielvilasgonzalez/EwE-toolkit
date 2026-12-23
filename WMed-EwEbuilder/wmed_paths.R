@@ -195,6 +195,9 @@ wmed_set_paths <- function(git_dir = NULL, quiet = FALSE) {
     assign("out_dir", p$out_dir, envir = .GlobalEnv)
     assign("pcloud_dir", p$pcloud_dir, envir = .GlobalEnv)
     assign("git_dir", p$git_dir, envir = .GlobalEnv)
+    ## the shared figure style (wm_theme, wm_fg_colours, wm_save): shared/figure_style.R
+    fs <- file.path(p$git_dir, "shared", "figure_style.R")
+    if (file.exists(fs) && requireNamespace("ggplot2", quietly = TRUE)) sys.source(fs, envir = .GlobalEnv)
     if (!quiet) message("[wmed_paths] git_dir = ", p$git_dir, "\n[wmed_paths] pcloud_dir = ", p$pcloud_dir,
                         "  (from ", p$pcloud_from, ")\n[wmed_paths] out_dir = ", p$out_dir, "  (from ", p$out_from, ")")
   } else if (!quiet) message("[wmed_paths] ", p$problem)

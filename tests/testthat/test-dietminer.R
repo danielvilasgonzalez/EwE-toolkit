@@ -76,3 +76,25 @@ test_that("the example answer key compared with itself is found whole", {
   expect_true(nrow(b$detail) >= nrow(key))
   expect_false(any(b$detail$match == "missed"))
 })
+
+test_that("prey groups: 'fish' only as a whole word, 'ray' not inside other words", {
+  g <- data.table()
+  expect_equal(.dm_group("fish remains", g), "Fish_grp"); expect_equal(.dm_group("teleosts", g), "Fish_grp")
+  for (w in c("jellyfish", "cuttlefish", "starfish", "shellfish")) expect_false(identical(.dm_group(w, g), "Fish_grp"), info = w)
+  expect_equal(.dm_group("rays and skates", g), "Elas_grp"); expect_false(identical(.dm_group("gray matter", g), "Elas_grp"))
+  expect_equal(.dm_group("jellyfish", g), "Zoop_grp")    # gelatinous zooplankton
+})
+
+test_that("the benchmark compares the same measure only", {
+  key <- data.table(Code_predator = "Merl_mer", Code_prey = "Engr_enc", WEIGHT = 60, VOLUME = NA, FREQUENCY = NA, Method = 3)
+  mine <- data.table(Code_predator = "Merl_mer", Code_prey = "Engr_enc", WEIGHT = NA, NUMBER = 20, VOLUME = NA, FREQUENCY = NA, IRI = NA)
+  b <- dm_benchmark(mine, key)
+  expect_match(b$detail$match[1], "other measure \\(NUMBER\\)"); expect_true(is.na(b$detail$diff[1]))
+  expect_equal(b$summary[measure == "  found, but another measure read"]$value, "1")
+})
+
+test_that("a diet whose %volume does not sum to 100 is flagged", {
+  rec <- data.table(predator_as_written = "hake", prey_as_written = c("a", "b", "c"), prey_code = "x", predator_code = "y", volume = c(10, 10, 10), page = 1, table = "T1")
+  v <- dm_validate(rec)
+  expect_true(all(grepl("volume of this diet sums to 30", v$flags)))
+})

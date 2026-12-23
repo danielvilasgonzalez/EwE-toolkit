@@ -36,28 +36,18 @@
 ## a corrupted cache as missing (so it is recomputed, not half-read).
 ## =================================================================
 ## --- Shared figure style -------------------------------------------------
-## wm_theme(): the default look of every figure (white background, light
-## grid, bold facet titles); set as the ggplot2 default when this library is
-## sourced, so plots without their own theme share it. Plots that add their
-## own theme_minimal()/theme_bw() keep it. Set options(wmed.theme = FALSE)
-## before sourcing to keep ggplot2's default.
-## wm_fg_colours(n): n distinct colours (Okabe-Ito, colour-blind safe, then
-## the Dark2/Set2 qualitative palettes) for groups or fleets.
-wm_theme <- function(base_size = 10) {
-  ggplot2::theme_minimal(base_size = base_size) +
-    ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA),
-                   panel.grid.minor = ggplot2::element_blank(),
-                   strip.text = ggplot2::element_text(face = "bold", size = ggplot2::rel(0.9)),
-                   plot.title = ggplot2::element_text(face = "bold"),
-                   legend.position = "bottom")
+## wm_theme(), wm_fg_colours(), wm_diverging(), wm_save(): defined once in
+## shared/figure_style.R (loaded by wmed_set_paths(), or here); the minimal
+## fallback below is used only when that file cannot be found.
+if (!exists("wm_theme", mode = "function")) {
+  .fs <- file.path(get0("git_dir", ifnotfound = "."), "shared", "figure_style.R")
+  if (file.exists(.fs)) sys.source(.fs, envir = .GlobalEnv) else {
+    wm_theme <- function(base_size = 10, ...) ggplot2::theme_classic(base_size = base_size) +
+      ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA), legend.position = "bottom")
+    wm_fg_colours <- function(n) { b <- c("#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000")
+      if (n <= length(b)) b[seq_len(n)] else grDevices::hcl.colors(n, "Dark 3") }
+  }
 }
-wm_fg_colours <- function(n) {
-  base <- c("#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000",
-            "#1B9E77", "#D95F02", "#7570B3", "#E7298A", "#66A61E", "#E6AB02", "#A6761D", "#666666",
-            "#66C2A5", "#FC8D62", "#8DA0CB", "#E78AC3", "#A6D854", "#FFD92F", "#E5C494", "#B3B3B3")
-  if (n <= length(base)) base[seq_len(n)] else grDevices::hcl.colors(n, "Dark 3")
-}
-if (isTRUE(getOption("wmed.theme", TRUE)) && requireNamespace("ggplot2", quietly = TRUE)) ggplot2::theme_set(wm_theme())
 
 csv_has_nul <- function(path) {
   if (!file.exists(path)) return(FALSE)
@@ -3235,7 +3225,7 @@ plot_sample_map <- function(dt, area_shp, area_id_col, title = "Sample locations
     ## interpolate long polygon edges as curved great-circle arcs
     ## rather than straight lines in the displayed projection.
     labs(title = title) +
-    theme_minimal(base_size = 11) +
+    wm_theme(base_size = 11) +
     theme(
       axis.title = element_blank(),
       ## graticule (lat/lon reference lines) drawn ON TOP of the land
@@ -3251,7 +3241,7 @@ plot_sample_map <- function(dt, area_shp, area_id_col, title = "Sample locations
       ## axis text (lat/lon tick labels) sits in the plot margin,
       ## OUTSIDE the transparent panel above - but with panel.ontop
       ## drawing the map content right up to that boundary, dark text
-      ## in the default theme_minimal() grey can get lost against a
+      ## in the default wm_theme() grey can get lost against a
       ## busy map edge. Solid white plot.background plus black,
       ## slightly bolder axis text keeps these readable regardless of
       ## what's rendered directly under the panel.
@@ -3460,7 +3450,7 @@ plot_fg_timeseries_by_area <- function(fg_index, title = "FG density by GSA", y_
     geom_line(linewidth = 0.6, alpha = 0.7) +
     facet_wrap(vars(FG_name), scales = "free_y", labeller = ggplot2::label_wrap_gen(width = 28)) +
     labs(title = title, x = "Year", y = y_lab, color = NULL) +
-    theme_minimal(base_size = 11) +
+    wm_theme(base_size = 11) +
     theme(legend.position = "bottom", axis.text.x = element_text(angle = 45, hjust = 1)) +
     ## legend lines shown thicker and fully opaque than the actual plot
     ## lines (which are thin/semi-transparent to reduce clutter with
@@ -3542,7 +3532,7 @@ plot_fg_timeseries_regional <- function(fg_index_regional, title = "FG density, 
     facet_wrap(vars(FG_name), scales = "free_y", labeller = label_wrap_gen(width = 22)) +
     labs(title = title, x = "Year", y = y_lab,
          caption = if (has_ci) "Band: 95 % interval from haul-to-haul sampling variability (stratified variance, Cochran 1977)." else NULL) +
-    theme_minimal(base_size = 11) +
+    wm_theme(base_size = 11) +
     theme(axis.text.x = element_text(angle = 45, hjust = 1),
           strip.text = element_text(size = 7))
 }
@@ -3611,7 +3601,7 @@ plot_strata_profile <- function(fg_index_stratified, strata_def, top_n_fg = 40) 
     scale_fill_gradient(low = "lightblue", high = "navy", guide = "none") +
     facet_wrap(vars(FG_label), scales = "free_y", ncol = 7, labeller = ggplot2::label_wrap_gen(width = 28)) +
     labs(title = "Depth-strata density profile by FG", x = "Depth stratum", y = "Mean density per sample") +
-    theme_minimal(base_size = 10) +
+    wm_theme(base_size = 10) +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
 }
 
@@ -3660,7 +3650,7 @@ plot_outlier_diagnostic <- function(dt_before, flagged_outliers, top_n_species =
     labs(title = "Sample-level outlier diagnostic",
          subtitle = "Box-plots: all hauls of the species (log1p density). Each haul is a point; red = outlier removed.\nOutliers are judged against the same species x GSA x stratum x year, so a red point can sit inside the all-years box.",
          x = NULL, y = "log1p(Density)") +
-    theme_minimal(base_size = 11) + theme(legend.position = "bottom")
+    wm_theme(base_size = 11) + theme(legend.position = "bottom")
 }
 
 ## =================================================================

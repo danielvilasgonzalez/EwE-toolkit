@@ -5,7 +5,7 @@ test_that("every tool has a folder, a README, colours and its logo and icon", {
     expect_true(app %in% names(SUITE_PALETTE), info = app)
     for (k in c("logo", "icon")) expect_true(file.exists(file.path(REPO, "WMed-EwEbuilder", "images", paste0(app, "_", k, ".png"))), info = paste(app, k))
   }
-  for (d in c("WMed-EwEbuilder", "DietMiner", "EcospaceRunner", "ValidEwE")) expect_true(file.exists(file.path(REPO, d, "README.md")), info = d)
+  for (d in c("WMed-EwEbuilder", "DietMiner", "EcospaceRunner", "DiagnosEwE")) expect_true(file.exists(file.path(REPO, d, "README.md")), info = d)
 })
 
 test_that("the R code of the apps and the launcher parses", {

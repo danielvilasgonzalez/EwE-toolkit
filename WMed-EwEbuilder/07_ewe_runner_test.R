@@ -55,6 +55,7 @@ if (!exists("out_dir", envir = .GlobalEnv, inherits = FALSE)) {
   source(file.path(.this_dir_rt, "wmed_paths.R"))
   wmed_set_paths(git_dir = dirname(.this_dir_rt))
 }
+if (!exists("wm_theme", mode = "function")) source(file.path(dirname(.this_dir_rt), "shared", "figure_style.R"))   # shared figure style (wm_theme)
 
 ## --- Settings (set before sourcing to change) --------------------------
 .rt_default <- function(name, value) if (!exists(name, envir = .GlobalEnv, inherits = FALSE)) assign(name, value, envir = .GlobalEnv)
@@ -257,7 +258,7 @@ DOCKER <- .rt_docker()
       ggplot2::labs(title = "Ecospace check runs (Anchovy Bay): biomass by group",
                     subtitle = "Mean biomass over the water cells per year (t/km2). Reference: no driver maps, closure open. One setting changed per run; dashed line: closure starts",
                     x = NULL, y = "Biomass (t/km2)", colour = NULL) +
-      ggplot2::theme_minimal(base_size = 9) + ggplot2::theme(legend.position = "bottom")
+      wm_theme(base_size = 9) + ggplot2::theme(legend.position = "bottom")
     ggplot2::ggsave(file.path(rt_dir, "ewe_runner_check_timeseries.png"), g1, width = 11, height = 7.5, dpi = 150, bg = "white")
     ## how much each run moves away from the reference (last saved year)
     if ("Reference" %in% ts$run) {
@@ -387,7 +388,7 @@ if (!is.null(problem)) {
     tcol <- names(b)[1]
     bl <- melt(b, id.vars = tcol, variable.name = "group", value.name = "biomass")
     g <- ggplot2::ggplot(bl, ggplot2::aes(.data[[tcol]], biomass)) + ggplot2::geom_line(colour = "#1f77b4") +
-      ggplot2::facet_wrap(~group, scales = "free_y") + ggplot2::theme_minimal(base_size = 9) +
+      ggplot2::facet_wrap(~group, scales = "free_y") + wm_theme(base_size = 9) +
       ggplot2::labs(x = tcol, y = "Biomass", title = "EwE runner test: Ecosim biomass (Anchovy Bay)")
     ggplot2::ggsave(file.path(rt_dir, "ewe_runner_test_biomass.png"), g, width = 10, height = 7, dpi = 150)
   }, error = function(e) .rt_msg("Biomass plot not made: ", conditionMessage(e)))

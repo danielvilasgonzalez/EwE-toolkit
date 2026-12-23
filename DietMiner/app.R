@@ -34,6 +34,7 @@ options(shiny.maxRequestSize = 1024 * 1024^2)   # uploads up to 1 GB (PDFs, the 
 .app_dir <- getwd(); .repo <- .find_repo()
 source(file.path(.app_dir, "lib_dietminer.R"))
 source(file.path(dirname(.app_dir), "shared", "suite_style.R"))   # the look of the EwE tool suite (shared/suite_style.R)
+source(file.path(dirname(.app_dir), "shared", "figure_style.R"))  # wm_theme(): the shared figure style
 .root <- if (is.na(.repo)) dirname(.app_dir) else .repo
 out_dir <- tryCatch({ source(file.path(.repo, "WMed-EwEbuilder", "wmed_paths.R")); wmed_set_paths(git_dir = .repo, quiet = TRUE); get("out_dir", envir = .GlobalEnv) },
                     error = function(e) NA_character_)
@@ -657,7 +658,7 @@ server <- function(input, output, session) {
     if (!nrow(s)) return(NULL)
     ggplot(s, aes(value, diet, fill = variable)) + geom_col(position = "dodge") + geom_vline(xintercept = c(90, 110), linetype = "dashed", colour = "grey40") +
       scale_fill_manual(values = c(weight = "#3d5a40", number = "#c58b3c", iri = "#5b7fa6"), name = NULL) + labs(x = "Sum of the diet (%)", y = NULL) +
-      theme_bw(base_size = 13) + theme(plot.background = element_rect(fill = "white", colour = NA), legend.position = "bottom") })
+      wm_theme(base_size = 13) + theme(plot.background = element_rect(fill = "white", colour = NA), legend.position = "bottom") })
   output$code_hits <- renderTable({ q <- .dm_norm(input$code_q); r <- rv$ref; if (!nzchar(q) || is.null(r)) return(NULL)
     a <- r$taxa[grepl(q, n_valid, fixed = TRUE) | grepl(q, n_old, fixed = TRUE), .(code = Valid_code, name = valid_name, family = Family)][1:min(.N, 12)]
     g <- if (nrow(r$groups)) r$groups[grepl(q, tolower(paste(Group_name, Description.and.examples)), fixed = FALSE), .(code = Group_code, name = Group_name, family = "group")] else NULL

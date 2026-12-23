@@ -104,3 +104,60 @@ mgmt_summary_by_year <- function(m) {
   x <- m$measures[, .(year = as.integer(format(start, "%Y")), measure_category, measure_id)]
   dcast(x[, .N, by = .(year, measure_category)], year ~ measure_category, value.var = "N", fill = 0)
 }
+
+## --- Spatial footprints --------------------------------------------------------
+## One polygon layer of the spatial measures (CRS84), for the map of the page,
+## the fishing-ground check and the Ecospace closure maps:
+##   coast_band  within distance_nm_max of the coast and/or shallower than
+##               depth_m_max ('combine': or = either, and = both); the coast is
+##               the land polygon (land_westmed.geojson), the depth the EMODnet
+##               1 arc-min bathymetry
+##   depth_band  deeper than depth_m_min
+##   habitat     the seagrass (Posidonia oceanica) polygons of the habitat map
+##   polygon     legal coordinates, from spatial_features.geojson
+## All cut to the sea of the model GSAs. Computed in ETRS89-LAEA (EPSG:3035):
+## buffers in metres, areas in km2; written back in CRS84.
+## bathy: SpatRaster, elevation in m (negative below sea level)
+mgmt_footprints <- function(m, bathy, land, sea, habitat = NULL, simplify_m = 150, crs = 3035) {
+  stopifnot(requireNamespace("sf", quietly = TRUE), requireNamespace("terra", quietly = TRUE))
+  ## geometry in an equal-area projection (ETRS89-LAEA, metres): exact buffers in nm, areas in km2
+  old <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old), add = TRUE)
+  pr <- function(x) sf::st_make_valid(sf::st_transform(sf::st_make_valid(x), crs))
+  land <- sf::st_union(pr(land)); sea <- sf::st_difference(sf::st_union(pr(sea)), land)
+  depth_poly <- function(cond) {
+    r <- terra::ifel(cond, 1, NA); p <- sf::st_as_sf(terra::as.polygons(r, dissolve = TRUE))
+    sf::st_intersection(sf::st_union(pr(p)), sea)
+  }
+  band <- function(nm) sf::st_intersection(sf::st_buffer(land, nm * 1852), sea)
+  out <- list()
+  for (i in seq_len(nrow(m$rules))) {
+    r <- m$rules[i]; g <- NULL
+    if (r$rule_type == "coast_band") {
+      a <- if (is.finite(r$distance_nm_max)) band(r$distance_nm_max) else NULL
+      b <- if (is.finite(r$depth_m_max)) depth_poly(bathy > -r$depth_m_max & bathy < 0) else NULL
+      g <- if (is.null(a)) b else if (is.null(b)) a else if (identical(r$combine, "and")) sf::st_intersection(a, b) else sf::st_union(a, b)
+    } else if (r$rule_type == "depth_band") {
+      g <- depth_poly(bathy < -r$depth_m_min)
+    } else if (r$rule_type == "habitat" && !is.null(habitat)) {
+      h <- habitat[grepl("posidonia|seagrass|phanerogam", paste(habitat$All2019D, habitat$biomass_cl), ignore.case = TRUE), ]
+      if (nrow(h)) g <- sf::st_intersection(sf::st_union(pr(h)), sea)
+    } else if (r$rule_type == "polygon" && !is.null(m$polygons)) {
+      g <- sf::st_geometry(pr(m$polygons[m$polygons$spatial_id == r$spatial_id, ]))
+    }
+    if (is.null(g) || !length(g)) next
+    g <- sf::st_make_valid(sf::st_simplify(sf::st_union(g), dTolerance = simplify_m))
+    out[[length(out) + 1]] <- sf::st_sf(spatial_id = r$spatial_id, geometry = g)
+  }
+  fp <- do.call(rbind, out)
+  fp$area_km2 <- round(as.numeric(sf::st_area(fp)) / 1e6, 1)
+  fp <- sf::st_transform(fp, 4326)
+  ## attributes of the measure and its regulation, for the map's popup and filters
+  msr <- m$measures[, .(measure_id, measure_name, measure_category, measure_subcategory, country, gsa, fleet, fishing_gear,
+                        target_species, start_date, end_date, implementation_status, temporal_scope, measure_description,
+                        regulation_id, documented_or_assumed, data_confidence)]
+  reg <- m$regulations[, .(regulation_id, regulation_reference, management_authority, legally_binding, official_source_url)]
+  att <- merge(merge(m$rules[, .(spatial_id, measure_id, area_name, restricted_gear, restriction_type, restriction_description,
+                                 legal_reference, geometry_source, geometry_confidence)], msr, by = "measure_id"), reg, by = "regulation_id")
+  fp <- merge(fp, as.data.frame(att), by = "spatial_id")
+  fp[order(fp$start_date), ]
+}

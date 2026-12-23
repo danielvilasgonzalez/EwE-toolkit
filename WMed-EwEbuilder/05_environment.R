@@ -132,6 +132,7 @@ if (!exists("out_dir", envir = .GlobalEnv, inherits = FALSE) || !exists("pcloud_
   wmed_set_paths(git_dir = dirname(.this_dir_env))
 }
 if (!exists("git_dir", envir = .GlobalEnv, inherits = FALSE)) git_dir <- dirname(.this_dir_env)
+if (!exists("wm_theme", mode = "function")) source(file.path(git_dir, "shared", "figure_style.R"))   # shared figure style (wm_theme)
 source(file.path(git_dir, "WMed-EwEbuilder", "lib_cmems_phytoplankton_biomass.R"))   # copernicusmarine CLI + login helpers
 
 ## --- Settings (set any of these before sourcing to change them) --------
@@ -647,7 +648,7 @@ for (nm in names(ENV_DATASETS)) {
       ggplot2::facet_wrap(~panel, ncol = ncol, scales = "free") +
       ggplot2::scale_fill_viridis_c(name = "relative\n(0-1 per panel)") +
       ggplot2::labs(x = "longitude (own grid)", y = "latitude (own grid)", title = "Inputs on their own grids (first month), before regridding") +
-      ggplot2::theme_minimal(base_size = 10) + ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, size = 8))
+      wm_theme(base_size = 10) + ggplot2::theme(strip.text = ggplot2::element_text(hjust = 0, size = 8))
     dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
     ggplot2::ggsave(file, g, width = 4 * min(ncol, length(lst)), height = 3.2 * ceiling(length(lst) / ncol) + 0.8, dpi = 120, bg = "white", limitsize = FALSE)
   }, error = function(e) .env_msg("[plot] native-grid input maps not drawn: ", conditionMessage(e)))
@@ -897,7 +898,7 @@ if (nrow(env_ts)) tryCatch({
                            "Band = spatial spread inside the area. Shaded years: PISCES scaled to MedBFM. Dashed: Ecopath year ",
                            ENV_ECOPATH_B_YEAR, "."),
          x = NULL, y = NULL) +
-    theme_minimal(base_size = 11) + theme(strip.text = element_text(hjust = 0, face = "bold"))
+    wm_theme(base_size = 11) + theme(strip.text = element_text(hjust = 0, face = "bold"))
   ggplot2::ggsave(file.path(plot_dir_env, "environment_timeseries.png"), p, width = 10, height = 12, dpi = 200, bg = "white")
   .env_msg("[05_environment] Plot: plots/environment/environment_timeseries.png")
 }, error = function(e) .env_msg("[05_environment] plot skipped - ", conditionMessage(e)))

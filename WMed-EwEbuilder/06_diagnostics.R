@@ -224,6 +224,7 @@ if (!exists("ECOPATH_WORKBOOK_PATH", envir = .GlobalEnv, inherits = FALSE)) ECOP
 ## inheriting sent validation output into output/pbqb-traits).
 csv_out_dir <- file.path(out_dir, "validation")
 source(file.path(git_dir, "WMed-EwEbuilder", "lib_output_tidy.R")); wmed_restore_intermediate(out_dir)   # intermediate tables back in place (see lib_output_tidy.R)
+if (!exists("wm_theme", mode = "function")) source(file.path(git_dir, "shared", "figure_style.R"))   # shared figure style (wm_theme)
 if (!dir.exists(csv_out_dir)) dir.create(csv_out_dir, recursive = TRUE)
 ## Matches the folder convention in output_subfolder_refactor_notes.md -
 ## every validation-type plot for reviewing Ecopath inputs, including
@@ -733,7 +734,7 @@ fwrite(bio_cmp, file.path(csv_out_dir, "biomass_vs_old_model_REVIEW.csv"))
     labs(title = title, subtitle = paste0(sub, "\nShaded rows: new/old above ", VALIDATION_RATIO_HIGH, " (red) or below ", VALIDATION_RATIO_LOW,
                                           " (blue); ", sum(!is.na(d$flag)), " of ", sum(!is.na(d$ratio)), " FGs."),
          x = "Biomass (t/km2, log scale)", y = NULL, colour = NULL) +
-    theme_minimal(base_size = 8) + theme(legend.position = "top", plot.margin = margin(18, 8, 5, 5))
+    wm_theme(base_size = 8) + theme(legend.position = "top", plot.margin = margin(18, 8, 5, 5))
 }
 p_bio <- tryCatch(.bio_pair_plot("old_B_t_km2_on_new_area", "Ecopath B: new pipeline vs old WMed 1995 model (same total tonnes)",
                                  paste0("Both in t/km2 of the new model area (", format(round(NEW_MODEL_AREA_KM2), big.mark = ","),
@@ -776,7 +777,7 @@ p_comparison <- tryCatch({
          subtitle = paste0("Log scales. Line = equal values, dashed = ", VALIDATION_RATIO_HIGH, "x and ", VALIDATION_RATIO_LOW,
                            "x. Biomass is t/km2 of each model's own area (comparison_with_old_westmed_estimates_REVIEW.csv)"),
          x = "WMed 1995 model", y = "This model", color = NULL) +
-    theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+    wm_theme(base_size = 8) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R] comparison plot skipped - ", conditionMessage(e)); NULL })
 if (!is.null(p_comparison)) {
   ggsave(file.path(plot_dir, "comparison_with_old_westmed_estimates.png"), p_comparison,
@@ -878,7 +879,7 @@ validation_plots[["02_pbqb_plausibility"]] <- tryCatch({
                                   "IMPOSSIBLE (QB_FG <= PB_FG, i.e. P/Q >= 1 - a group cannot out-produce what it eats)" = "firebrick")) +
     labs(title = "PB/QB plausibility by functional group", subtitle = "Dashed = QB=PB (impossible boundary); dotted = typical 0.05-0.3 P/Q band",
          x = "PB_FG (log scale)", y = "QB_FG (log scale)", color = NULL) +
-    theme_minimal(base_size = 9) + theme(legend.position = "bottom", legend.text = element_text(size = 6))
+    wm_theme(base_size = 9) + theme(legend.position = "bottom", legend.text = element_text(size = 6))
 }, error = function(e) { message("[06_diagnostics.R plot] PB/QB plausibility skipped - ", conditionMessage(e)); NULL })
 
 ## 2) Diet matrix column sum (should be 1 for every predator FG).
@@ -894,7 +895,7 @@ validation_plots[["03_diet_column_sum"]] <- tryCatch({
     geom_point(size = 2, colour = "firebrick") +
     labs(title = "Diet matrix columns NOT summing to 1", subtitle = "Every predator FG's diet column should sum to 1 (EwE's own 'Sum to one' convention) - dashed line = 1",
          x = "Column sum", y = NULL) +
-    theme_minimal(base_size = 9)
+    wm_theme(base_size = 9)
 }, error = function(e) { message("[06_diagnostics.R plot] diet column sum skipped - ", conditionMessage(e)); NULL })
 
 ## 3) Diet cannibalism (self-prey fraction should stay under ~0.1).
@@ -908,7 +909,7 @@ validation_plots[["04_diet_cannibalism"]] <- tryCatch({
     geom_col(fill = "firebrick", width = 0.6) +
     labs(title = "Cannibalism (self-prey) fraction above the ~0.1 guideline", subtitle = "EwE User Guide: avoid a group's own diet fraction of itself going much above 0.1",
          x = "Self-prey fraction of diet", y = NULL) +
-    theme_minimal(base_size = 9)
+    wm_theme(base_size = 9)
 }, error = function(e) { message("[06_diagnostics.R plot] diet cannibalism skipped - ", conditionMessage(e)); NULL })
 
 ## 4) EcoBase biomass EVALUATION (reference only, per the project
@@ -935,7 +936,7 @@ validation_plots[["05_ecobase_fallback_plausibility"]] <- tryCatch({
     labs(title = "EcoBase biomass evaluation - reference only, NOT incorporated into Ecopath_B",
          subtitle = "EcoBase is evaluated for context but never applied to Ecopath_B - a human decides whether to add a real cited row",
          x = "EcoBase candidate Biomass_t_km2 (log scale)", y = "FG_num / Group", color = "Plausible vs. known densities") +
-    theme_minimal(base_size = 9) + theme(legend.position = "bottom")
+    wm_theme(base_size = 9) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R plot] EcoBase evaluation skipped - ", conditionMessage(e)); NULL })
 
 ## 5) How much of each FG's total biomass rides on an even-split
@@ -952,7 +953,7 @@ validation_plots[["06_species_even_split_biomass_at_risk"]] <- tryCatch({
     labs(title = "FG biomass riding on an even-split species assumption (top 20 by biomass)",
          subtitle = "No real per-species density/literature measurement exists for these species within their FG",
          x = "FG total Biomass_t_km2", y = NULL, fill = "n species") +
-    theme_minimal(base_size = 9)
+    wm_theme(base_size = 9)
 }, error = function(e) { message("[06_diagnostics.R plot] species even-split skipped - ", conditionMessage(e)); NULL })
 
 ## 5b) EcoBase-sourced rows excluded from a manual-cited biomass CSV -
@@ -992,7 +993,7 @@ validation_plots[["07_temporal_mismatch"]] <- tryCatch({
     labs(title = "Temporal-baseline mismatch: how far each measurement is from the Ecopath target year",
          subtitle = "Positive = measured AFTER the Ecopath baseline year; flagged, not numerically corrected",
          x = "Gap (years)", y = NULL, fill = "Source file") +
-    theme_minimal(base_size = 9) + theme(legend.position = "bottom")
+    wm_theme(base_size = 9) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R plot] temporal mismatch skipped - ", conditionMessage(e)); NULL })
 
 ## 7) Fleet-level landings coverage - which FGs get most of their
@@ -1011,7 +1012,7 @@ validation_plots[["08_fleet_coverage"]] <- tryCatch({
     labs(title = "Named 6-country fleet share of total landings (25 lowest-coverage FGs)",
          subtitle = "The rest is shared among the EwE fleets by their catch of the same FG (fisheries/fleet_not_resolved_shared_REVIEW.csv)",
          x = "Named-fleet share", y = NULL, fill = "< 50% named") +
-    theme_minimal(base_size = 9) + theme(legend.position = "bottom")
+    wm_theme(base_size = 9) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R plot] fleet coverage skipped - ", conditionMessage(e)); NULL })
 
 ## 8) FG(s) with no Ecopath_B biomass at all, and old-workbook FG names
@@ -1092,7 +1093,7 @@ validation_plots[["11_zooplankton_total_field_check"]] <- tryCatch({
     labs(title = "Total zooplankton: model vs field (Fernandez de Puelles et al. 2023)",
          subtitle = paste0("Shaded = field range 2-17 mg DM/m3 over z_eff = ", round(z_eff), " m, DW:WW 0.1-0.2 (ASSUMPTION)"),
          x = "t WW/km2 of model area", y = NULL) +
-    theme_minimal(base_size = 9)
+    wm_theme(base_size = 9)
 }, error = function(e) { message("[06_diagnostics.R plot] zooplankton field check skipped - ", conditionMessage(e)); NULL })
 
 ## 11b) Phytoplankton B and P/B: every source side by side.
@@ -1150,11 +1151,11 @@ validation_plots[["11b_phytoplankton_sources"]] <- tryCatch({
   p_b <- ggplot(cmp[is.finite(B)], aes(x = B, y = source, colour = group)) +
     geom_point(size = 3, position = position_dodge(width = 0.5)) +
     labs(title = "Phytoplankton B by source", x = "B (t WW/km2)", y = NULL, colour = NULL) +
-    theme_minimal(base_size = 10) + theme(legend.position = "top")
+    wm_theme(base_size = 10) + theme(legend.position = "top")
   p_pb <- ggplot(cmp[is.finite(PB)], aes(x = PB, y = source, colour = group)) +
     geom_point(size = 3, position = position_dodge(width = 0.5)) +
     labs(title = "Phytoplankton P/B by source", x = "P/B (yr-1)", y = NULL, colour = NULL) +
-    theme_minimal(base_size = 10) + theme(legend.position = "none")
+    wm_theme(base_size = 10) + theme(legend.position = "none")
   ## annual total B: ISIMIP vs Copernicus
   ts <- list()
   if (!is.null(isi)) ts$isi <- isi[grepl("Phytoplankton", TargetGroup), .(B = sum(Biomass_t_km2)), by = .(year = Year)][, source := "ISIMIP3a COBALT2"]
@@ -1167,7 +1168,7 @@ validation_plots[["11b_phytoplankton_sources"]] <- tryCatch({
   ts <- rbindlist(ts, fill = TRUE)
   p_ts <- if (nrow(ts)) ggplot(ts, aes(x = year, y = B, colour = source)) + geom_line() + geom_point(size = 1.2) +
     labs(title = "Total phytoplankton B per year", x = NULL, y = "B (t WW/km2)", colour = NULL) +
-    theme_minimal(base_size = 10) + theme(legend.position = "bottom") + guides(colour = guide_legend(ncol = 1)) else NULL
+    wm_theme(base_size = 10) + theme(legend.position = "bottom") + guides(colour = guide_legend(ncol = 1)) else NULL
   p <- (p_b / p_pb) | p_ts
   if (!is.null(p_ts)) p <- p + patchwork::plot_layout(widths = c(1.2, 1))
   if (is.null(p_ts)) p <- p_b / p_pb
@@ -1246,7 +1247,7 @@ for (.k in c("Biomass", "Catch")) {
       labs(title = paste0("Ecosim ", tolower(.k), " time series: new vs old model"),
            subtitle = "Each series divided by its mean over the common years; panels sorted by correlation r (lowest first)",
            x = NULL, y = "Relative value", colour = NULL) +
-      theme_minimal(base_size = 7) + theme(legend.position = "bottom", strip.text = element_text(size = 5.5))
+      wm_theme(base_size = 7) + theme(legend.position = "bottom", strip.text = element_text(size = 5.5))
   }, error = function(e) { message("[06_diagnostics.R plot] Ecosim ", .k, " vs old skipped - ", conditionMessage(e)); NULL })
 }
 
@@ -1361,7 +1362,7 @@ validation_plots[["12b_F_by_country"]] <- tryCatch({
                            "'c %': no survey split (catch share only); grey: no catch. Morocco, Algeria, Tunisia have no MEDITS:\n",
                            "their biomass share is imputed from the surveyed GSAs. Table: validation/F_by_country_REVIEW.csv"),
          x = NULL, y = NULL) +
-    theme_minimal(base_size = 9) + theme(panel.grid = element_blank(), legend.position = "right")
+    wm_theme(base_size = 9) + theme(panel.grid = element_blank(), legend.position = "right")
 }, error = function(e) { message("[06_diagnostics.R plot] F by country skipped - ", conditionMessage(e)); NULL })
 
 ## (a3) F by fleet and year: which fleet (country x fleet type) takes the
@@ -1414,7 +1415,7 @@ validation_plots[["12c_F_by_fleet"]] <- tryCatch({
          subtitle = paste0("F = (fleet catch / model area) / FG biomass of the year; the fleets add up to the F of the FG. ",
                            "The ", nrow(top), " FGs with the highest mean F; all FGs in F_by_fleet_fg_year.csv"),
          x = NULL, y = "F (per year)", fill = "Fleet type") +
-    theme_minimal(base_size = 8) +
+    wm_theme(base_size = 8) +
     theme(legend.position = "bottom", strip.text.y = element_text(angle = 0, hjust = 0, size = 6.5),
           strip.text.x = element_text(size = 8, face = "bold"), axis.text.x = element_text(angle = 45, hjust = 1, size = 6),
           panel.spacing = unit(0.25, "lines")) +
@@ -1442,7 +1443,7 @@ validation_plots[["12d_F_catch_vs_biomass"]] <- tryCatch({
          subtitle = paste0("t/km2, log scale; the gap between the lines is F (catch above biomass: F > 1). ",
                            "Open points: no biomass that year, Ecopath B used"),
          x = NULL, y = "t/km2 (log scale)", colour = NULL) +
-    theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+    wm_theme(base_size = 8) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R plot] Catch vs biomass skipped - ", conditionMessage(e)); NULL })
 
 ## (a5) Our F compared with the F of the single-stock assessments, by
@@ -1577,7 +1578,7 @@ validation_plots[["12e_F_vs_stock_assessment"]] <- tryCatch({
          subtitle = paste0("Grey: Fbar of each assessed stock. Black and blue: the stocks used in the model combined ",
                            "(Fbar weighted by biomass).\nLog scale. Table: validation/F_vs_stock_assessment.csv"),
          x = NULL, y = "F (per year)", colour = NULL, linetype = NULL) +
-    theme_bw(base_size = 13) +
+    wm_theme(base_size = 13) +
     theme(legend.position = "bottom", strip.text = element_text(size = 11, face = "italic"),
           strip.background = element_rect(fill = "grey95"), panel.grid.minor = element_blank(),
           plot.background = element_rect(fill = "white", colour = NA))
@@ -1604,7 +1605,7 @@ validation_plots[["12f_F_ratio_vs_stock_assessment"]] <- tryCatch({
     labs(title = "How far is our F from the stock assessments?",
          subtitle = "Our F / assessment value, one point per year; diamond = median.\n1 = same; shaded: within a factor of 2. Log scale",
          x = "Our F / stock assessment", y = NULL, colour = NULL) +
-    theme_bw(base_size = 13) +
+    wm_theme(base_size = 13) +
     theme(legend.position = "bottom", axis.text.y = element_text(face = "italic"), panel.grid.minor = element_blank(),
           plot.background = element_rect(fill = "white", colour = NA))
 }, error = function(e) { message("[06_diagnostics.R plot] F ratio vs stock assessment skipped - ", conditionMessage(e)); NULL })
@@ -1644,7 +1645,7 @@ validation_plots[["13_ecosim_ts_assessment"]] <- tryCatch({
   ggplot(d, aes(Year, series, fill = flag != "ok")) + geom_tile() +
     scale_fill_manual(values = c(`FALSE` = "grey55", `TRUE` = "firebrick"), labels = c("ok", "flagged")) +
     labs(title = "Ecosim time series: years with data", subtitle = "Red = flagged (few years, gap > 5 years, CV > 1 or jump > 5x) - see ecosim_ts_assessment_REVIEW.csv",
-         x = NULL, y = NULL, fill = NULL) + theme_minimal(base_size = 9) +
+         x = NULL, y = NULL, fill = NULL) + wm_theme(base_size = 9) +
     ## one row per series (often 60+): small y labels on the fixed-size PDF
     ## page; the PNG is drawn taller with larger labels (STEP C below)
     theme(legend.position = "bottom", axis.text.y = element_text(size = 5), plot.title = element_text(size = 12),
@@ -1681,7 +1682,7 @@ validation_plots[["14_unsurveyed_fg_vs_other_models"]] <- tryCatch({
   ggplot(d, aes(B, FG_name, colour = lab)) + geom_point(size = 2) + scale_x_log10() +
     labs(title = "Unsurveyed FGs: this model vs other Mediterranean EwE models",
          subtitle = "t WW/km2 of each model's own area (log scale) - a small coastal model has more seagrass/coastal FGs per km2; see unsurveyed_fg_vs_other_models_REVIEW.csv",
-         x = "Biomass (t WW/km2, log)", y = NULL, colour = NULL) + theme_minimal(base_size = 7) + theme(legend.position = "bottom")
+         x = "Biomass (t WW/km2, log)", y = NULL, colour = NULL) + wm_theme(base_size = 7) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R plot] Unsurveyed vs other models skipped - ", conditionMessage(e)); NULL })
 
 ## (d) PREBAL (Link 2010): before balancing, log biomass, P/B and Q/B
@@ -1767,7 +1768,7 @@ validation_plots[["15_prebal"]] <- tryCatch({
     labs(title = "PREBAL: biomass, P/B and Q/B against trophic level (before balancing)",
          subtitle = "Log scale. Line = linear fit of log10(value) on TL. Expect a steady decline with TL; red groups are > 2 SD from the line (prebal_REVIEW.csv)",
          x = "Trophic level (from Ecopath_diet)", y = NULL, colour = NULL) +
-    theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+    wm_theme(base_size = 8) + theme(legend.position = "bottom")
   p
 }, error = function(e) { message("[06_diagnostics.R plot] PREBAL skipped - ", conditionMessage(e)); NULL })
 
@@ -1922,7 +1923,7 @@ validation_plots[["16_pedigree"]] <- tryCatch({
     scale_fill_gradient(low = "#f4c7a1", high = "#2b7a78", limits = c(0, 1), na.value = "grey90") +
     labs(title = "Data pedigree by FG and input (EwE pedigree index)",
          subtitle = "0 = estimated by Ecopath / no data; 0.2 = other model; 0.4-0.5 = indirect or empirical; 0.7 = sampling or national statistics; 1 = local detailed data. Grey = no landings or discards.",
-         x = NULL, y = NULL, fill = "Index") + theme_minimal(base_size = 6)
+         x = NULL, y = NULL, fill = "Index") + wm_theme(base_size = 6)
   p
 }, error = function(e) { message("[06_diagnostics.R plot] Pedigree skipped - ", conditionMessage(e)); NULL })
 
@@ -1971,7 +1972,7 @@ validation_plots[["18_discard_rate_vs_somfi"]] <- tryCatch({
     labs(title = "Discard rate by vessel group: this model vs GFCM SoMFi 2025 (western Mediterranean)",
          subtitle = paste0("Share of the catch discarded, ", min(fl$Year), "-", max(fl$Year), ", from the fleet table (02). Red line: SoMFi 2025 average 2015-2025 (Figure 22)"),
          x = NULL, y = "Discards (% of catch)") +
-    theme_minimal(base_size = 8) + theme(axis.text.x = element_text(angle = 35, hjust = 1))
+    wm_theme(base_size = 8) + theme(axis.text.x = element_text(angle = 35, hjust = 1))
 }, error = function(e) { message("[06_diagnostics.R plot] discard rate vs SoMFi skipped - ", conditionMessage(e)); NULL })
 
 ## 17) Other Ecopath models of the area (reference models): B, P/B, Q/B
@@ -2078,7 +2079,7 @@ for (.rf in .ref_files) local({
       labs(title = paste0("This model vs ", mdl, ": biomass, P/B and Q/B by FG"),
            subtitle = "Log scales. Line = equal values, dashed = 2x and 0.5x. Biomass is t/km2 of each model's own area (reference_model_*_comparison_REVIEW.csv)",
            x = paste(mdl, "(reference)"), y = "This model") +
-      theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+      wm_theme(base_size = 8) + theme(legend.position = "bottom")
   }, error = function(e) { message("[06_diagnostics.R plot] reference model ", mdl, " skipped - ", conditionMessage(e)); NULL })
   if (!is.null(res)) validation_plots[[paste0("17_reference_model_", mdl)]] <<- res
 })
@@ -2214,7 +2215,7 @@ validation_plots[["15b_prebal_outliers_vs_other_models"]] <- tryCatch({
     labs(title = "PREBAL outliers: this model's value next to other models",
          subtitle = "Groups > 2 SD from the PREBAL line. Close to the others = the group is like that; far from all of them = check the value (prebal_outliers_vs_other_models_REVIEW.csv)",
          x = NULL, y = NULL) +
-    theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+    wm_theme(base_size = 8) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R plot] PREBAL outliers vs other models skipped - ", conditionMessage(e)); NULL })
 
 ## 21) Multistanza groups next to the other models: for every stanza FG
@@ -2290,7 +2291,7 @@ validation_plots[["15c_multistanza_vs_other_models"]] <- tryCatch({
     labs(title = "Multistanza groups: this model next to the 1995 Western Med model, the reference models and EcoBase",
          subtitle = "Triangles = this model (Ecopath input and the alternative sources: survey, stock assessment, Z per stanza); circles = other models (multistanza_vs_other_models_REVIEW.csv)",
          x = NULL, y = NULL) +
-    theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+    wm_theme(base_size = 8) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R plot] Multistanza groups vs other models skipped - ", conditionMessage(e)); NULL })
 
 ## 22) All models side by side: every FG with a value in at least one
@@ -2398,13 +2399,13 @@ all_models_cmp <- tryCatch({
     scale_colour_manual(values = cols, breaks = names(pal_pts), name = NULL) +
     scale_shape_manual(values = c(`TRUE` = 17, `FALSE` = 16), guide = "none") +
     labs(x = xlab, y = NULL) +
-    theme_minimal(base_size = 8) + theme(legend.position = "top", panel.grid.minor = element_blank(), axis.text.y = element_text(size = 7))
+    wm_theme(base_size = 8) + theme(legend.position = "top", panel.grid.minor = element_blank(), axis.text.y = element_text(size = 7))
   p_tab <- ggplot(vals, aes(col, row)) +
     geom_text(aes(label = lab, colour = colr, fontface = ff), size = 2.2) +
     scale_y_discrete(limits = lv) + scale_x_discrete(position = "top", drop = FALSE) +
     scale_colour_manual(values = cols, guide = "none") +
     labs(x = NULL, y = NULL) +
-    theme_minimal(base_size = 8) +
+    wm_theme(base_size = 8) +
     theme(axis.text.y = element_blank(), panel.grid = element_blank(), axis.text.x.top = element_text(face = "bold", size = 7.5),
           plot.margin = margin(t = 22, r = 4, b = 5, l = 0))
   patchwork::wrap_plots(p_pts, p_tab, nrow = 1, widths = c(1.15, 0.45 * (1 + 2 * k) / 3)) +
@@ -2475,7 +2476,7 @@ if (!file.exists(species_pb_qb_path) || !(file.exists(fg_pb_qb_with_f_path) || f
       scale_size_continuous(guide = "none") +
       labs(title = "PB vs. QB by functional group", subtitle = "Point size = FG biomass; color = dominant dispatch group (fish/mammal/seabird/invertebrate)",
            x = "PB_FG (/year)", y = "QB_FG (/year)", color = NULL) +
-      theme_minimal(base_size = 8) + theme(legend.position = "bottom")
+      wm_theme(base_size = 8) + theme(legend.position = "bottom")
   }, error = function(e) { message("[06_diagnostics.R plot] FG PB/QB scatter skipped - ", conditionMessage(e)); NULL })
   if (!is.null(p_fg_pb_qb)) ggsave(file.path(plot_dir, "fg_pb_qb_scatter.png"), p_fg_pb_qb, width = 11, height = 9, dpi = PLOT_DPI, bg = "white")
   
@@ -2503,7 +2504,7 @@ if (!file.exists(species_pb_qb_path) || !(file.exists(fg_pb_qb_with_f_path) || f
       labs(title = "Fishing mortality (F) by functional group, 1994-1996",
            subtitle = "F = (mean catch / model area) / Ecopath_B, FG level (02_fisheries.R F_by_fg.csv); FGs with F = 0 not shown",
            x = expression(F~(year^-1)), y = NULL, fill = NULL) +
-      theme_minimal(base_size = 7) + theme(legend.position = "bottom")
+      wm_theme(base_size = 7) + theme(legend.position = "bottom")
   }, error = function(e) { message("[06_diagnostics.R plot] F by FG skipped - ", conditionMessage(e)); NULL })
   if (!is.null(p_f_by_fg)) {
     ggsave(file.path(plot_dir, "F_by_fg.png"), p_f_by_fg,
@@ -2528,7 +2529,7 @@ if (!file.exists(species_pb_qb_path) || !(file.exists(fg_pb_qb_with_f_path) || f
       labs(title = "P/Q ratio (PB_FG / QB_FG) by functional group",
            subtitle = "Dashed lines = typical 0.05-0.3 review band, not a hard cutoff",
            x = "P/Q", y = NULL, color = NULL) +
-      theme_minimal(base_size = 7) + theme(legend.position = "bottom")
+      wm_theme(base_size = 7) + theme(legend.position = "bottom")
   }, error = function(e) { message("[06_diagnostics.R plot] P/Q ratio skipped - ", conditionMessage(e)); NULL })
   if (!is.null(p_pq_ratio)) {
     ggsave(file.path(plot_dir, "PQ_ratio_by_fg.png"), p_pq_ratio,
@@ -2562,7 +2563,7 @@ if (!file.exists(species_pb_qb_path) || !(file.exists(fg_pb_qb_with_f_path) || f
                          labels = c(`TRUE` = "Chosen for FG average", `FALSE` = "Other method"), name = NULL) +
       scale_size_manual(values = c(`TRUE` = 4, `FALSE` = 2.5), guide = "none") +
       facet_wrap(~ FG_label, scales = "free_y", labeller = ggplot2::label_wrap_gen(width = 28)) +
-      theme_bw(base_size = 11) +
+      wm_theme(base_size = 11) +
       theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom") +
       labs(title = "P/B method comparison - fish, by functional group",
            subtitle = "Each point is one species x method; panels are FGs (not individual species)",
@@ -2585,7 +2586,7 @@ if (!file.exists(species_pb_qb_path) || !(file.exists(fg_pb_qb_with_f_path) || f
                          labels = c(`TRUE` = "Chosen for FG average", `FALSE` = "Other method"), name = NULL) +
       scale_size_manual(values = c(`TRUE` = 4, `FALSE` = 2.5), guide = "none") +
       facet_wrap(~ FG_label, scales = "free_y", labeller = ggplot2::label_wrap_gen(width = 28)) +
-      theme_bw(base_size = 11) +
+      wm_theme(base_size = 11) +
       theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom") +
       labs(title = "Q/B method comparison - fish, by functional group",
            subtitle = "Each point is one species x method; panels are FGs (not individual species)",
@@ -2612,14 +2613,14 @@ if (!file.exists(species_pb_qb_path) || !(file.exists(fg_pb_qb_with_f_path) || f
         geom_point(data = pb_mean[Label %in% page_labels], aes(x = Mean, y = Label), shape = "|", size = 5, colour = "black") +
         geom_point(data = pb_long[Label %in% page_labels], aes(x = Value, y = Label, colour = method, fill = method), shape = 21, size = 2.5, alpha = 0.7) +
         scale_colour_brewer(palette = "Set1") + scale_fill_brewer(palette = "Set1") +
-        theme_bw(base_size = 12) + theme(legend.position = "bottom", panel.grid.minor.y = element_blank()) +
+        wm_theme(base_size = 12) + theme(legend.position = "bottom", panel.grid.minor.y = element_blank()) +
         labs(x = pb_x_lab, y = NULL, colour = "Method", fill = "Method")
       p_qb_i <- ggplot() +
         geom_segment(data = qb_mean[Label %in% page_labels], aes(x = Mean - SD, xend = Mean + SD, y = Label, yend = Label), linewidth = 0.7, colour = "black") +
         geom_point(data = qb_mean[Label %in% page_labels], aes(x = Mean, y = Label), shape = "|", size = 5, colour = "black") +
         geom_point(data = qb_long[Label %in% page_labels], aes(x = Value, y = Label, colour = method, fill = method), shape = 21, size = 2.5, alpha = 0.7) +
         scale_colour_brewer(palette = "Set1") + scale_fill_brewer(palette = "Set1") +
-        theme_bw(base_size = 12) + theme(legend.position = "bottom", panel.grid.minor.y = element_blank()) +
+        wm_theme(base_size = 12) + theme(legend.position = "bottom", panel.grid.minor.y = element_blank()) +
         labs(x = qb_x_lab, y = NULL, colour = "Method", fill = "Method")
       p_combined_i <- p_pb_i + p_qb_i
       fname <- if (length(pages) > 1) paste0(file_prefix, "_page", i, ".png") else paste0(file_prefix, ".png")

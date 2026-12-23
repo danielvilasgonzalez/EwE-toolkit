@@ -409,13 +409,15 @@ DM_GROUP_RULES <- list(
   Inor_grp = "sand|stone|pebble|sediment|inorganic", Mipl_grp = "microplastic", Mapl_grp = "macroplastic", Plas_grp = "plastic",
   Fwas_grp = "fishing (line|net|gear|hook)|hook|fishing waste", Anth_grp = "anthropogenic|litter|garbage|waste",
   Mefi_grp = "mesopelagic fish|myctophid", Pefi_grp = "pelagic fish", Befi_grp = "benthic fish", Deme_fish = "demersal fish",
-  Fish_grp = "fish|teleost|osteichthy|fish (remains|eggs|larvae|scales|bones)", Elas_grp = "elasmobranch|shark|ray|skate",
+  Fish_grp = "(?<!jelly|cuttle|star|shell|cray|silver)fish(es)?\\b|\\bteleost|osteichthy", Elas_grp = "elasmobranch|\\bsharks?\\b|\\brays?\\b|\\bskates?\\b",
   Pcep_grp = "pelagic cephalopod", Bcep_grp = "benthic cephalopod", Shri_grp = "shrimp|natantia", Bdec_grp = "benthic decapod",
-  Pdec_grp = "pelagic decapod", Zoop_grp = "zooplankton|gelatinous", Phyt_grp = "phytoplankton|diatom", Prim_grp = "alga|seagrass|plant",
+  Pdec_grp = "pelagic decapod", Zoop_grp = "zooplankton|gelatinous|jellyfish|medus|siphonophor|ctenophor|\\bsalps?\\b", Phyt_grp = "phytoplankton|diatom", Prim_grp = "alga|seagrass|plant",
   Para_grp = "parasite", Eggs_grp = "eggs", Unid_grp = "unidentified|unknown|digested|amorphous|remains|n\\.?i\\.?$", Inve_grp = "invertebrate")
+## "fish" as a whole word only: jellyfish, cuttlefish, starfish, shellfish, crayfish and
+## silverfish are not fish; "ray" not inside gray or spray (rules read with perl = TRUE)
 .dm_group <- function(eng, groups) {
   e <- tolower(paste(eng, collapse = " ")); if (!nzchar(e) || is.na(e)) return(NA_character_)
-  for (cd in names(DM_GROUP_RULES)) if (grepl(DM_GROUP_RULES[[cd]], e)) {
+  for (cd in names(DM_GROUP_RULES)) if (grepl(DM_GROUP_RULES[[cd]], e, perl = TRUE)) {
     if (!nrow(groups) || !"Group_code" %in% names(groups) || cd %in% groups$Group_code) return(cd) }
   NA_character_
 }
@@ -517,7 +519,7 @@ dm_validate <- function(rec, study = list(), text = NULL, box = c(-6.5, 37, 30, 
   ## sums per diet (predator subgroup x table), subtotal rows left out
   ## a table running over two pages is one diet; without a table label, the page
   rec[, diet_key := paste(predator_as_written, ifelse(is.na(table) | !nzchar(table), paste0("page ", page), table), sex, min_size_cm, max_size_cm, season, sep = "|")]
-  for (v in c("weight", "number", "iri")) {
+  for (v in c("weight", "number", "volume", "iri")) {
     s <- rec[!is_subtotal & !is.na(get(v)) & get(v) >= 0 & get(v) <= 100, .(s = sum(get(v)), n = .N), by = diet_key]   # misread values (out of range) left out
     bad <- s[n >= 3 & (s < 90 | s > 110)]
     if (nrow(bad)) for (b in seq_len(nrow(bad)))
@@ -888,8 +890,9 @@ dm_benchmark <- function(mine, key) {
     r <- mine[i]
     if (!is.na(metric) && metric %in% names(r)) { v <- suppressWarnings(as.numeric(r[[metric]])); if (!is.na(v)) return(v) }
     if (identical(as.character(method), "1")) { s <- suppressWarnings(as.numeric(r$Mean_SIA_MixedModels)); if (!is.na(s)) return(if (s <= 1) s * 100 else s) }
-    .dm_val(r, c("WEIGHT", "VOLUME", "FREQUENCY", "NUMBER", "IRI"))$v
+    NA_real_                                   # only the same measure is compared (%W with %W, not %N with %W)
   }
+  mmetric <- function(i) .dm_val(mine[i], c("WEIGHT", "VOLUME", "FREQUENCY", "NUMBER", "IRI"))$m
   gen <- function(code) sub("_.*$", "", code)
   key[, `:=`(m_id = NA_integer_, match = "missed", m_value = NA_real_)]
   used <- integer(0)
@@ -906,15 +909,17 @@ dm_benchmark <- function(mine, key) {
     }
   }
   key[, diff := m_value - k_value]
+  key[match != "missed" & is.na(m_value) & !is.na(k_value), match := paste0(match, ", other measure (", vapply(m_id, function(j) mmetric(j) %||% "none", ""), ")")]
   extra <- mine[!mid %in% used]
   pred_missing <- setdiff(unique(key$Code_predator), unique(mine$Code_predator))
   d <- key[!is.na(diff)]
   summary <- data.table(
-    measure = c("Records in the answer key", "  found (same codes)", "  found (prey genus only)", "  missed",
+    measure = c("Records in the answer key", "  found (same codes)", "  found (prey genus only)", "  missed", "  found, but another measure read",
                 "Records read by DietMiner", "  in the answer key", "  not in the key (extra)",
                 "Values compared", "  median difference (points)", "  within 1 point", "  within 5 points",
                 "Predators of the key not read"),
-    value = c(nrow(key), sum(key$match == "found"), sum(key$match == "found (prey genus)"), sum(key$match == "missed"),
+    value = c(nrow(key), sum(startsWith(key$match, "found") & !grepl("prey genus", key$match)), sum(grepl("prey genus", key$match)),
+              sum(key$match == "missed"), sum(grepl("other measure", key$match)),
               nrow(mine), length(used), nrow(extra),
               nrow(d), if (nrow(d)) round(stats::median(abs(d$diff)), 2) else NA, if (nrow(d)) sprintf("%.0f%%", 100 * mean(abs(d$diff) <= 1)) else NA,
               if (nrow(d)) sprintf("%.0f%%", 100 * mean(abs(d$diff) <= 5)) else NA, if (length(pred_missing)) paste(pred_missing, collapse = ", ") else "none"))

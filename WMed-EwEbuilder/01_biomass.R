@@ -453,6 +453,7 @@ if (!dir.exists(plot_dir)) dir.create(plot_dir, recursive = TRUE)
 ## see 02_fisheries.R/03_pbqb-traits.R/04_diets.R.
 csv_out_dir <- file.path(out_dir, "biomass")
 source(file.path(git_dir, "WMed-EwEbuilder", "lib_output_tidy.R")); wmed_restore_intermediate(out_dir)   # intermediate tables back in place (see lib_output_tidy.R)
+if (!exists("wm_theme", mode = "function")) source(file.path(git_dir, "shared", "figure_style.R"))   # shared figure style (wm_theme)
 if (!dir.exists(csv_out_dir)) dir.create(csv_out_dir, recursive = TRUE)
 
 ## Loud and explicit on purpose - if two different runs of this same
@@ -1461,7 +1462,7 @@ if (!isTRUE(APPLY_CATCHABILITY)) {
                                " hauls; hauls without the FG = 0), before strata/area weighting; label = with / without q. ",
                                "catchability_effect_by_fg.csv; q per species in catchability_q_by_species.csv"),
              x = "Density (t/km\u00b2 per haul, log scale)", y = NULL) +
-        theme_minimal(base_size = 9) + theme(legend.position = "bottom")
+        wm_theme(base_size = 9) + theme(legend.position = "bottom")
       ggsave(file.path(plot_dir, "survey_catchability_effect.png"), p_q, width = 10, height = max(5, 0.18 * nrow(.pd) + 1.5), dpi = PLOT_DPI, bg = "white")
     }, error = function(e) message("[Catchability] figure skipped - ", conditionMessage(e)))
   }
@@ -1558,7 +1559,7 @@ if (!is.null(flagged_outliers) && nrow(flagged_outliers) > 0) {
       scale_linetype_manual(values = c(before = "dashed", after = "solid"), labels = c(before = "all hauls", after = "outliers removed")) +
       labs(title = "Effect of removing outlier hauls (12 FGs that change most)",
            subtitle = "Mean haul density per year (survey density units, not stratified)", x = NULL, y = NULL, colour = NULL, linetype = NULL) +
-      theme_minimal(base_size = 9) + theme(legend.position = "bottom")
+      wm_theme(base_size = 9) + theme(legend.position = "bottom")
     ggsave(file.path(plot_dir, "survey_outlier_before_after.png"), p_out_eff, width = 12, height = 8, dpi = PLOT_DPI)
   }, error = function(e) message("[Outliers] before/after plot skipped - ", conditionMessage(e)))
 }
@@ -2382,7 +2383,7 @@ if (AREA_MODE == "westmed" || (AREA_MODE == "custom" && CUSTOM_AREA_TYPE == "gsa
            subtitle = paste0("Top ", length(top_fg_medias), " FG(s) by total biomass density - see",
                              " medias_fg_biomass_density_timeseries_regional.png for the region-wide (all-GSA) view"),
            x = "Year", y = "Density (t/nm^2)", colour = "FG") +
-      theme_minimal(base_size = 10) +
+      wm_theme(base_size = 10) +
       theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
   }, error = function(e) { message("[MEDIAS by-GSA plot] skipped - ", conditionMessage(e)); NULL })
   if (!is.null(p_medias_biom_by_gsa)) {
@@ -2994,7 +2995,7 @@ if (exists("medias_fgs") && length(medias_fgs) > 0) tryCatch({
       labs(title = "Sardine and anchovy: biomass density by source (model area)",
            subtitle = paste0("Source used in the model: ", SMALL_PELAGIC_SOURCE, " (SMALL_PELAGIC_SOURCE). Grey band = Ecopath years."),
            x = NULL, y = "Biomass density (t/km2, log scale)") +
-      theme_bw(base_size = 11) + theme(legend.position = "bottom", legend.direction = "vertical")
+      wm_theme(base_size = 11) + theme(legend.position = "bottom", legend.direction = "vertical")
     ggsave(file.path(plot_dir, "small_pelagics_source_comparison.png"), p_sp_cmp,
            width = 10, height = 3 + 3 * uniqueN(.cmp$FG_name), dpi = PLOT_DPI, bg = "white")
   }
@@ -3401,7 +3402,7 @@ if (exists("medias_fgs") && length(medias_fgs) > 0) tryCatch({
       scale_colour_manual(values = c(`TRUE` = "#1b7f9e", `FALSE` = "grey35"), guide = "none") +
       scale_x_continuous(labels = function(x) paste0(round(100 * x), "%"), limits = c(0, max(0.7, max(c(.cmp$adult_share, .cmp$hi), na.rm = TRUE) + 0.05))) +
       facet_wrap(~ScientificName, ncol = 1) +
-      labs(title = "Adult share of the stanza biomass", x = NULL, y = NULL) + theme_minimal(base_size = 10)
+      labs(title = "Adult share of the stanza biomass", x = NULL, y = NULL) + wm_theme(base_size = 10)
     .lv <- melt(.cmp[is.finite(B_juv) & is.finite(B_adult)], id.vars = c("ScientificName", "method"), measure.vars = c("B_juv", "B_adult"),
                 variable.name = "stanza", value.name = "B")
     .lv[, stanza := factor(stanza, levels = c("B_adult", "B_juv"), labels = c("adult", "juvenile"))]   # juvenile drawn on top of each pair
@@ -3412,7 +3413,7 @@ if (exists("medias_fgs") && length(medias_fgs) > 0) tryCatch({
       scale_x_continuous(expand = expansion(mult = c(0, 0.2))) +
       facet_wrap(~ScientificName, ncol = 1) +
       labs(title = paste0("Ecopath B by stanza (t/km\u00b2, ", paste(range(YEAR_ECOPATH), collapse = "-"), ")"), x = NULL, y = NULL) +
-      theme_minimal(base_size = 10) + theme(legend.position = "bottom", axis.text.y = element_blank())
+      wm_theme(base_size = 10) + theme(legend.position = "bottom", axis.text.y = element_blank())
     p_ms <- patchwork::wrap_plots(p_share, p_val, widths = c(1.25, 1)) +
       patchwork::plot_annotation(title = "Multistanza split: MEDITS lengths vs maturity stage vs stock assessment",
         subtitle = paste0("MEDITS TC.csv, model GSAs, weighted by length^3; MEDITS B = total MEDITS stanza biomass x share. ",
@@ -3508,7 +3509,7 @@ if (exists("medias_fgs") && length(medias_fgs) > 0) tryCatch({
                              " x-axis is log-like (pseudo-log) so small-density FGs stay visible next to a few very large ones.",
                              " FG name in RED = Missing (no source at all)."),
            x = "t/km2 (pseudo-log scale)", y = NULL, fill = "Source") +
-      theme_minimal(base_size = 7) + theme(legend.position = "bottom",
+      wm_theme(base_size = 7) + theme(legend.position = "bottom",
                                            axis.text.y = element_text(colour = axis_tick_colors))
   }, error = function(e) { message("[Biomass-by-FG-source plot] skipped - ", conditionMessage(e)); NULL })
   if (!is.null(p_biomass_by_fg_source)) {
