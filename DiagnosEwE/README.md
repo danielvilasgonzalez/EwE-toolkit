@@ -1,7 +1,39 @@
-# ValidEwE (planned)
+# DiagnosEwE
 
-Part of the [EwE-toolkit](../README.md).
+<img src="../WMed-EwEbuilder/images/diagnosewe_logo.png" alt="DiagnosEwE" height="80">
 
-Validation of the results of Ecopath, Ecosim and Ecospace runs (for example the runs of EcospaceRunner) against the data that WMed-EwEbuilder prepares: biomass and catch time series, spatial distributions, stock assessments.
+Part of the [EwE-toolkit](../README.md). Diagnostics of Ecopath, Ecosim and Ecospace models: it shows what to look at in a model before balancing, fitting or using it. It changes nothing in the model.
 
-When it is built: `ValidEwE/app.R` (+ `lib_validewe.R`), the look of `shared/suite_style.R`, a logo and icon in `WMed-EwEbuilder/images/`, and a button on the WMed-EwEbuilder page.
+Start it from R with the repository folder as the working directory:
+
+```r
+shiny::runApp("DiagnosEwE")
+```
+
+or with its card on the suite's home page (`source("start.R")`).
+
+## Ecopath (available)
+
+- **1 Model**: the model to check. Either the EwE files of any EwE model (in EwE: File > Export model to CSV; the folder needs `*-Basic_input.csv` and `*-Diet_composition.csv`, and `*-Landings.csv` and `*-Discards.csv` add the catch), or the WMed-EwEbuilder workbook. The builder's `ewe_import` folder and workbook are filled in by default.
+- **2 Groups**: one row per group with its inputs and what EwE derives from them: trophic level, catch, F, predation mortality, EE (split into predation and catch), P/Q, R/A, R/B, diet sum, cannibalism, its main predators, and flags. Red: EwE cannot balance the group as it is. Yellow: unusual.
+- **3 PREBAL**: biomass, P/B and Q/B against trophic level (log scale, fitted slope with its 95% interval), the biomass span, P/Q of every group, and the groups well off each slope.
+- **4 Balance**: EE of every group, whether predation or catch drives it, and who eats the groups above 1.
+- **5 Report**: all tables (csv, `;` columns, `,` decimals), figures (png) and a README in one zip.
+
+The rules and their limits are in `CHECK_LIMITS` at the top of `lib_ecopath_checks.R`, from Heymans et al. (2016), *Ecological Modelling* 331: 173-184, [doi:10.1016/j.ecolmodel.2015.12.007](https://doi.org/10.1016/j.ecolmodel.2015.12.007), who summarise the PREBAL diagnostics of Link (2010), *Ecological Modelling* 221, [doi:10.1016/j.ecolmodel.2010.03.012](https://doi.org/10.1016/j.ecolmodel.2010.03.012). Two choices are our own and marked ASSUMPTION there: mammals, birds and turtles keep their low P/Q without a warning, and "well off a slope" means a standardised residual beyond 2.
+
+The same checks feed the "Ecopath inputs explorer" of the WMed-EwEbuilder page.
+
+From R, without the app:
+
+```r
+source("DiagnosEwE/lib_ecopath_checks.R")
+x  <- ecopath_read_ewe_csv("path/to/ewe_files")   # or ecopath_read_inputs("ecopath_ecosim_inputs.xlsx")
+ch <- ecopath_input_checks(x)                      # one row per group, with flags
+pb <- ecopath_prebal(x, ch)                        # slopes, span, groups off the slopes
+```
+
+## Next
+
+- **Ecosim**: fit to the time series (SS, AICc, weights), skill metrics, hold-out years.
+- **Ecospace**: predicted against observed distributions, spatial cross-validation.

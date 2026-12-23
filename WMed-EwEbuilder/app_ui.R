@@ -193,6 +193,9 @@ tagList(
     actionButton("suite_runner", tagList(tags$img(src = "images/ecospacerunner_icon.png", alt = "", style = "height:22px;margin-right:.35rem;vertical-align:-5px"), "EcospaceRunner"),
                  class = "btn-sm btn-outline-primary",
                  title = "Ecospace simulations in space and time under different parameter configurations: batches, maps and comparisons"),
+    actionButton("suite_diag", tagList(tags$img(src = "images/diagnosewe_icon.png", alt = "", style = "height:22px;margin-right:.35rem;vertical-align:-5px"), "DiagnosEwE"),
+                 class = "btn-sm", style = "border-color:#b45f13;color:#7a3e0c",
+                 title = "Diagnostics of an EwE model: flags per group, PREBAL checks across trophic levels, EE and what drives it, a report"),
     uiOutput("suite_links", inline = TRUE),
     tags$small(class = "text-muted", "each opens in a new tab, started from this R session (first start: a few seconds)"),
     tags$script(HTML("(function () { function reg() { Shiny.addCustomMessageHandler('wm_open_url', function (u) { window.open(u, '_blank'); }); }

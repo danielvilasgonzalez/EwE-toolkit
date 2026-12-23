@@ -16,7 +16,7 @@
 ##   suite_theme(app)             bslib theme (Bootswatch cosmo, the app's colour)
 ## =================================================================
 
-SUITE_GITHUB <- "https://github.com/danielvilasgonzalez/EwE-toolkit"
+SUITE_GITHUB <- "https://github.com/danielvilasgonzalez/WMed-EwEbuilder"   # the repository keeps this name until the toolkit is complete; then rename it to EwE-toolkit and change this URL
 SUITE_IMARES <- "https://icm.csic.es/en/research-group/imares-integrated-marine-ecosystem-assessments"
 SUITE_PALETTE <- list(
   wmed_ewebuilder = c(dark = "#0b4f6c", mid = "#1b7f9e", light = "#5aa0d8", pale = "#cfe6f7"),

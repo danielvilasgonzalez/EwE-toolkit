@@ -71,7 +71,7 @@ model_cells <- reactive({
 ## Each app (<name>) runs in its own R process (callr) on a free local
 ## port, started once per R session and reused; it stops when this R
 ## session ends. A link is also shown, for browsers that block the new tab.
-.suite_apps <- c(suite_diet = "DietMiner", suite_runner = "EcospaceRunner")
+.suite_apps <- c(suite_diet = "DietMiner", suite_runner = "EcospaceRunner", suite_diag = "DiagnosEwE")
 .suite_run <- new.env()
 .suite_up <- function(port) isTRUE(suppressWarnings(tryCatch({ con <- url(sprintf("http://127.0.0.1:%d", port)); open(con); close(con); TRUE },
                                                              error = function(e) FALSE)))
@@ -1804,8 +1804,8 @@ makeActiveBinding(".diet_path", function() if (!is.na(.out_dir)) file.path(.out_
 .stamp <- function() format(Sys.time(), "%Y%m%d")
 ## Fisheries management measures (data/management_measures/: tables, polygons and, once made,
 ## the closure maps on the common grids, e.g. for Ecospace MPAs): all files of the folder in one zip
-## --- Ecopath inputs explorer: checks of the workbook (lib_ecopath_checks.R) ---
-source(file.path(.git_dir, "WMed-EwEbuilder", "lib_ecopath_checks.R"), local = TRUE)
+## --- Ecopath inputs explorer: checks of the workbook (DiagnosEwE/lib_ecopath_checks.R; the full diagnostics are in DiagnosEwE) ---
+source(file.path(.git_dir, "DiagnosEwE", "lib_ecopath_checks.R"), local = TRUE)
 .ec_checks <- reactive({ run_state(); x <- ecopath_read_inputs(.wb_path); if (is.null(x)) return(NULL); ecopath_input_checks(x) })
 output$ec_summary <- renderUI({
   ch <- .ec_checks(); if (is.null(ch)) return(tags$div(class = "wm-help", "No workbook yet: run the pipeline first."))
@@ -1816,8 +1816,9 @@ output$ec_summary <- renderUI({
 output$ec_table <- DT::renderDT({
   ch <- .ec_checks(); req(ch)
   if (isTRUE(input$ec_flagged)) ch <- ch[severity != "ok"]
-  num <- c("B", "PB", "QB", "PQ", "EE_input", "landings", "discards", "catch", "F", "EE", "EE_pred", "EE_fish", "diet_sum", "cannibalism")
-  DT::datatable(ch, rownames = FALSE, filter = "top", options = list(pageLength = 25, scrollX = TRUE, order = list(list(17, "asc")))) |>
+  ch <- ch[order(match(severity, c("error", "warn", "ok")), -EE)]          # errors first, largest EE first
+  num <- c("TL", "B", "PB", "QB", "PQ", "EE_input", "U", "landings", "discards", "catch", "F", "M2", "EE", "EE_pred", "EE_fish", "RA", "RB", "diet_sum", "cannibalism")
+  DT::datatable(ch, rownames = FALSE, filter = "top", options = list(pageLength = 25, scrollX = TRUE)) |>
     DT::formatSignif(num, 3) |>
     DT::formatStyle("severity", target = "row", backgroundColor = DT::styleEqual(c("error", "warn"), c("#fde2e1", "#fff4d6")))
 })

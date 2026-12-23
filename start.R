@@ -8,7 +8,7 @@
 ##
 ## The home page of the suite opens in your browser, with one card per
 ## tool: WMed-EwEbuilder (the input builder page), DietMiner and
-## EcospaceRunner (ValidEwE when it exists). "Open" starts a tool in the
+## EcospaceRunner and DiagnosEwE. "Open" starts a tool in the
 ## background and opens it in a new tab. Keep R open while you work.
 ## First time on a computer: source("WMed-EwEbuilder/install_packages.R")
 ## =================================================================

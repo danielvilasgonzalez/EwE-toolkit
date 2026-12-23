@@ -28,7 +28,7 @@ TOOLS <- list(
                 what = "Ecospace simulations in space and time under different parameter configurations: single runs, batches, maps and comparisons (needs Docker).",
                 first = ""),
   diag = list(name = "DiagnosEwE", logo = "diagnosewe_logo.png", col = "diagnosewe", dir = "DiagnosEwE", kind = "shiny",
-               what = "Validation of Ecopath, Ecosim and Ecospace results against the data. Planned.", first = ""))
+               what = "Diagnostics of Ecopath models before balancing: flags per group, PREBAL trophic-level checks, EE and who drives it, a report. Ecosim and Ecospace next.", first = ""))
 
 ## the Quarto program: on the PATH, set in QUARTO_PATH, or the copy inside RStudio
 .quarto <- function() {
