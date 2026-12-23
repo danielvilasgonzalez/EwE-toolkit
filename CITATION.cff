@@ -7,7 +7,7 @@ authors:
   - family-names: Vilas
     given-names: Daniel
     affiliation: "iMARES, Institut de Ciències del Mar (ICM-CSIC)"
-repository-code: "https://github.com/danielvilasgonzalez/WMed-EwEbuilder"
+repository-code: "https://github.com/danielvilasgonzalez/EwE-toolkit"
 keywords:
   - Ecopath with Ecosim
   - ecosystem model

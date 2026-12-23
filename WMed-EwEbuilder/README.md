@@ -35,7 +35,7 @@ Created by: Daniel Vilas (iMARES, ICM-CSIC)
 2. Get access to the shared pCloud folder **"EwE Western Med 2026"** and install **pCloud Drive**. Wait until the folder shows up as a drive.
 3. Get the code and open the project:
    ```bash
-   git clone https://github.com/danielvilasgonzalez/WMed-EwEbuilder.git
+   git clone https://github.com/danielvilasgonzalez/EwE-toolkit.git
    ```
    then double-click `EwE-toolkit.Rproj` to open it in RStudio.
 4. Install the packages, then restart R (Session → Restart R):
