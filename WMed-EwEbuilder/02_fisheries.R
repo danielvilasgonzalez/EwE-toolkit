@@ -8814,7 +8814,7 @@ if (length(validation_plots) == 0) {
           " sources were found this run). Nothing written.")
 } else {
   pdf(VALIDATION_PLOTS_PDF, width = 11, height = 8)  # open the PDF device
-  for (p in validation_plots) print(if (exists("wm_finish", mode = "function")) wm_finish(p, 11, 8) else p)  # each figure on its own PDF page, in the shared style
+  for (p in validation_plots) print(if (exists("wm_finish", mode = "function")) tryCatch(wm_finish(p, 11, 8), error = function(e) { message("[figure_style] PDF page kept as drawn: ", conditionMessage(e)); p }) else p)  # each figure on its own PDF page, in the shared style
   dev.off()  # close the PDF device
   for (nm in names(validation_plots)) {
     wd <- 11; ht <- 8

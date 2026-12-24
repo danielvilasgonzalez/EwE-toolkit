@@ -2715,7 +2715,7 @@ if (length(validation_plots) == 0) {
   ## Larger text on each page, except the tall one-row-per-FG pages, which
   ## would not fit an 8-inch page at that size (their PNGs are 14 in tall).
   .tall <- c("01b_biomass_vs_old_model_by_fg", "01c_biomass_vs_old_model_as_published", "16_pedigree", "15d_all_models_B", "15d_all_models_PB", "15d_all_models_QB", "12c_F_by_fleet")
-  .fin <- function(p) if (exists("wm_finish", mode = "function") && inherits(p, c("ggplot", "patchwork"))) wm_finish(p, 11, 8) else p
+  .fin <- function(p) if (exists("wm_finish", mode = "function") && inherits(p, c("ggplot", "patchwork"))) tryCatch(wm_finish(p, 11, 8), error = function(e) { message("[figure_style] PDF page kept as drawn: ", conditionMessage(e)); p }) else p
   for (nm in names(validation_plots)) print(if (nm %in% .tall) validation_plots[[nm]] else .fin(validation_plots[[nm]]))
   dev.off()
   ## The per-FG biomass-vs-old-model plot has ~one row per FG

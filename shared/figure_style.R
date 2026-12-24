@@ -245,6 +245,7 @@ wm_role_colours <- list(
   sc <- b$plot$scales$get_scales("x")
   if (!is.null(sc) && inherits(sc, "ScaleContinuous") && !inherits(sc, "ScaleContinuousDate") && !inherits(sc, "ScaleContinuousDatetime")) {
     labs <- tryCatch(b$layout$panel_params[[1]]$x$get_labels(), error = function(e) NULL)
+    labs <- labs[!is.na(labs)]
     need <- sum(nchar(as.character(labs)) + 2) * 0.55 * tick_pt / 72
     if (length(labs) > 2 && need > pw) {
       i <- which(vapply(p$scales$scales, function(s) "x" %in% s$aesthetics, TRUE))
@@ -311,6 +312,8 @@ wm_finish <- function(p, width_in, height_in = 0.7 * width_in, readable = TRUE, 
     for (ax in c("y", "x")) {
       lab <- tryCatch(pp[[ax]]$get_labels(), error = function(e) NULL)
       if (is.null(lab)) next
+      lab <- lab[!is.na(lab)]                           # a break outside the data range has no label
+      if (!length(lab)) next
       n <- length(lab)
       avail <- if (ax == "y") 0.8 * h_in * 72 / nrow_p else 0.85 * sub_width_in * 72 / ncol_p
       cap <- avail / (n * 1.2)
