@@ -16,6 +16,19 @@
 ##                                   averaged by cell of the run's grid
 ##   ecospace_fit(pred, obs)         one row per group: cells compared and
 ##                                   how alike the two distributions are
+##   ecospace_read_ts(dir, obs)      the run as time series: biomass and catch
+##                                   of each group per year over the whole
+##                                   map, from EcospaceMap(Biomass|Catch)-
+##                                   <group>.csv, in the layout of
+##                                   ecosim_read_pred(), so ecosim_fit()
+##                                   compares it with observed time series
+##                                   (biomass, catches) like an Ecosim run
+##
+## Time series: each time step's map is averaged over the water cells,
+## weighted by cell area (cos(latitude) on a lat-lon grid), = t/km2 of the
+## mapped area, then the steps of a year are averaged (EwE's monthly
+## values are annual rates, as in Ecosim). Observations that refer to the
+## whole model area compare directly; a survey of part of the area does not.
 ##
 ## What is compared is where the biomass is, not how much: each map is
 ## turned into shares (cell / sum of the cells compared), so a model that
@@ -100,4 +113,43 @@ ecospace_fit <- function(pred, obs) {
 ecospace_residual <- function(p, o) {
   vp <- terra::values(p, mat = FALSE); vo <- terra::values(o, mat = FALSE); i <- is.finite(vp) & is.finite(vo)
   r <- terra::rast(p); v <- rep(NA_real_, length(vp)); v[i] <- vp[i] / sum(vp[i]) - vo[i] / sum(vo[i]); terra::values(r) <- v; r
+}
+
+## ---- Ecospace as time series --------------------------------------------------
+## one EcospaceMap<what>-<group>.csv: area-weighted mean of the water cells per
+## time step, then per year (EwE writes StartYear, map size and position in its header)
+.esp_csv_ts <- function(f) {
+  l <- readLines(f, warn = FALSE)
+  hv <- function(k) { x <- grep(paste0("^\"?", k, "\"?,"), l, value = TRUE)[1]; if (is.na(x)) NA_character_ else gsub('"', "", sub("^[^,]*,", "", x)) }
+  y0 <- suppressWarnings(as.numeric(hv("StartYear"))); if (!is.finite(y0)) y0 <- 0
+  nr <- as.integer(hv("MapRows")); cs <- as.numeric(hv("MapCellSize")); lat0 <- as.numeric(hv("MapTopLeftLat"))
+  st <- grep("^Step,", l); if (!length(st)) return(NULL)
+  w_row <- if (is.finite(cs) && is.finite(lat0) && abs(lat0) <= 90) cos((lat0 - (seq_len(nr) - 0.5) * cs) * pi / 180) else rep(1, nr)
+  d <- rbindlist(lapply(seq_along(st), function(i) {
+    yr <- as.numeric(sub("^Year,", "", l[st[i] + 1]))
+    rows <- l[(st[i] + 2):min(st[i] + 1 + nr, length(l))]
+    m <- do.call(rbind, lapply(strsplit(rows, ",", fixed = TRUE), function(v) suppressWarnings(as.numeric(v))))
+    m[!is.finite(m) | m == -9999] <- NA
+    w <- matrix(w_row[seq_len(nrow(m))], nrow(m), ncol(m)); ok <- is.finite(m)
+    data.table(year = y0 + floor(yr - 1e-6), value = if (any(ok)) sum(m[ok] * w[ok]) / sum(w[ok]) else NA_real_)
+  }))
+  d[, .(value = mean(value, na.rm = TRUE)), by = year]
+}
+## all groups of a run; group numbers by name from obs (ecosim_read_obs) and,
+## optionally, groups (num, name: e.g. the Ecopath groups of tab 1)
+ecospace_read_ts <- function(dir, obs = NULL, groups = NULL) {
+  ff <- list.files(dir, "^EcospaceMap(Biomass|Catch)-.*\\.csv$", recursive = TRUE, full.names = TRUE)
+  if (!length(ff) && dir.exists(dirname(dir))) ff <- list.files(dirname(dir), "^EcospaceMap(Biomass|Catch)-.*\\.csv$", recursive = TRUE, full.names = TRUE)
+  if (!length(ff)) stop("no EcospaceMapBiomass-<group>.csv files in ", dir, " or its parent folder (EwE writes them in <scenario>/csv/)")
+  key <- function(x) gsub("[^a-z0-9]", "", tolower(x))
+  num <- rbind(if (!is.null(obs)) unique(obs[!is.na(group) & nzchar(group_name), .(group, k = key(group_name))]),
+               if (!is.null(groups)) data.table(group = as.integer(groups$num), k = key(groups$name)),
+               data.table(group = integer(0), k = character(0)))
+  num <- unique(num, by = "k")
+  out <- rbindlist(lapply(ff, function(f) {
+    nm <- sub("^EcospaceMap[A-Za-z]+-(.*)\\.csv$", "\\1", basename(f)); v <- tolower(sub("^EcospaceMap([A-Za-z]+)-.*$", "\\1", basename(f)))
+    d <- .esp_csv_ts(f); if (is.null(d)) return(NULL)
+    d[, `:=`(name = nm, var = v, group = num$group[match(key(nm), num$k)])][]
+  }))
+  out[, .(group, year, value, var, name)]
 }

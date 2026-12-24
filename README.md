@@ -54,6 +54,18 @@ CITATION.cff            how to cite the code
 ewe_infography.png      workflow figure of WMed-EwEbuilder (references: ewe_infography_references.md)
 ```
 
+## User guides
+
+Step-by-step guides with screenshots, what to press and what you get, in [docs/guides](docs/guides):
+
+| Guide | What it covers |
+|---|---|
+| [Start here](docs/guides/00_EwE-toolkit_start_here.pdf) | install once, open the tools, how they fit together, where files are |
+| [WMed-EwEbuilder](docs/guides/01_WMed-EwEbuilder_guide.pdf) | the setup cards, running the pipeline, the results explorers and how to read the figures |
+| [DietMiner](docs/guides/02_DietMiner_guide.pdf) | diet database, finding papers, documents, AI extraction and validation |
+| [EwERunner](docs/guides/03_EwERunner_guide.pdf) | Docker, model, scenarios, runs, results, comparing runs and batches |
+| [DiagnosEwE](docs/guides/04_DiagnosEwE_guide.pdf) | Ecopath checks before balancing, Ecosim fit, Ecospace maps and time series, report |
+
 ## How to use it
 
 **Once per computer**

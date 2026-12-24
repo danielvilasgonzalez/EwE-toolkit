@@ -118,6 +118,20 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
         numericInput("esp_last", "Average the maps of the last ... time steps (months)", value = 12, min = 1, step = 1, width = "60%"),
         actionButton("esp_go", "Compare", class = "btn-primary btn-sm")),
       .card("Summary", step = "6", icon = "\U0001f50e", uiOutput("esp_summary"))),
+    bslib::layout_columns(col_widths = c(6, 6),
+      .card("Time series: the run against observed series", step = "6", icon = "\U0001f4c8",
+        .help("The run as time series (each month's map averaged over the water cells, weighted by cell area, then by year: t/km2 of the mapped area), compared with observed biomass and catch series as in 5 Ecosim: q, SS, MEF per series. It reads EcospaceMapBiomass-<group>.csv and EcospaceMapCatch-<group>.csv from the maps folder above or its parent (EwE writes them in <scenario>/csv/). Series are matched to groups by name, and by number through the Ecopath groups of tab 1 when a model is loaded. Observations of only part of the area do not compare directly."),
+        textInput("espts_obs", "Observed time series (.csv or workbook .xlsx)", value = .def_wb, width = "100%"),
+        numericInput("espts_hold", "Hold out the years from (empty = none)", value = NA, step = 1, width = "60%"),
+        actionButton("espts_go", "Compare the time series", class = "btn-primary btn-sm")),
+      .card("Time series summary", step = "6", icon = "\U0001f50e", uiOutput("espts_summary"))),
+    .card("Fit of each series (Ecospace)", step = "6", icon = "\U0001f9fe",
+      .help("Same statistics as 5 Ecosim. Skill: good MEF >= 0.5, fair 0-0.5, poor < 0."),
+      DT::DTOutput("espts_table")),
+    .card("Observed and predicted (Ecospace)", step = "6", icon = "\U0001f4c9",
+      .help("Points: observations; line: the Ecospace run (mean of the map, times q). Series sorted by weighted SS, worst first; pick others below."),
+      selectizeInput("espts_pick", NULL, choices = NULL, multiple = TRUE, width = "100%"),
+      plotOutput("espts_plot", height = "auto")),
     .card("Fit of each group", step = "6", icon = "\U0001f9fe",
       .help("D: Schoener's overlap of the two distributions (1 same, 0 none). rho: rank correlation of the cells. MEF: modelling efficiency of the cell shares. cog_km: distance between the centres of gravity. top_hit: share of the observed hotspot cells (top 10%) that the run also puts in its top 10%."),
       DT::DTOutput("esp_table")),
@@ -138,7 +152,7 @@ server <- function(input, output, session) {
   observeEvent(session$clientData$url_search, {
     q <- shiny::parseQueryString(session$clientData$url_search %||% "")
     if (nzchar(q$sim %||% "")) updateTextInput(session, "sim_dir", value = q$sim)
-    if (nzchar(q$obs %||% "")) updateTextInput(session, "sim_obs", value = q$obs)
+    if (nzchar(q$obs %||% "")) { updateTextInput(session, "sim_obs", value = q$obs); updateTextInput(session, "espts_obs", value = q$obs) }
     if (nzchar(q$esp %||% "")) updateTextInput(session, "esp_dir", value = q$esp)
     tab <- switch(q$tab %||% "", ecosim = "5 Ecosim", ecospace = "6 Ecospace", NULL)
     if (!is.null(tab)) bslib::nav_select("nav", tab, session = session)
@@ -294,14 +308,15 @@ server <- function(input, output, session) {
       DT::formatSignif(intersect(c("q", "SS", "wSS", "r_log", "MEF", "RMSE", "RI", "bias", "MEF_fit", "MEF_holdout", "RMSE_holdout", "bias_holdout"), keep), 3) |>
       DT::formatStyle("skill", target = "row", backgroundColor = DT::styleEqual(c("poor", "fair"), c("#fbd5d2", "#ffefc7")))
   })
-  .sim_fig <- function(pick = input$sim_pick) {
-    req(sv$fit, length(pick)); d <- ecosim_fit_table(sv$obs, sv$pred, sv$fit)[series %in% pick]
+  .sim_fig <- function(pick = input$sim_pick, st = sv, what = "Observed (points) and predicted (line, times q)") {
+    req(st$fit, length(pick)); d <- ecosim_fit_table(st$obs, st$pred, st$fit)[series %in% pick]
+    req(nrow(d) > 0)                                           # a pick that is not (yet) in this fit
     d[, lab := factor(paste0(name, "  (", skill, ")"), levels = unique(paste0(name, "  (", skill, ")"))[order(match(unique(series), pick))])]
     p <- ggplot(d, aes(year))
-    if (!is.null(sv$hold)) p <- p + annotate("rect", xmin = sv$hold - 0.5, xmax = Inf, ymin = -Inf, ymax = Inf, fill = "grey92")
+    if (!is.null(st$hold)) p <- p + annotate("rect", xmin = st$hold - 0.5, xmax = Inf, ymin = -Inf, ymax = Inf, fill = "grey92")
     p + geom_line(aes(y = predicted), colour = "#0072B2", linewidth = 0.8, na.rm = TRUE) +
       geom_point(aes(y = observed), colour = "black", size = 1.6, na.rm = TRUE) +
-      facet_wrap(~lab, scales = "free_y", ncol = 3) + labs(x = NULL, y = NULL, title = "Observed (points) and predicted (line, times q)") +
+      facet_wrap(~lab, scales = "free_y", ncol = 3) + labs(x = NULL, y = NULL, title = what) +
       wm_theme(base_size = 12, grid = "y") + theme(strip.text = element_text(hjust = 0))
   }
   output$sim_plot <- renderPlot(.sim_fig(), res = 110, height = function() 120 + 230 * ceiling(max(1, length(input$sim_pick)) / 3))
@@ -350,9 +365,52 @@ server <- function(input, output, session) {
   output$esp_plot <- renderPlot(.esp_fig(), res = 110, height = function() { p <- ev$pred; if (is.null(p)) 300 else {
     r <- p[[1]]; max(320, 1000 / 3 * terra::nrow(r) / terra::ncol(r) + 140) } })
 
+  ## ---- Ecospace as time series ------------------------------------------------
+  tv <- reactiveValues(obs = NULL, pred = NULL, fit = NULL, err = NULL, hold = NULL)
+  observeEvent(input$espts_go, {
+    tv$err <- NULL
+    ob <- trimws(input$espts_obs %||% "")
+    if (!nzchar(ob) || !file.exists(ob)) { tv$err <- "No observed time series: give EwE's time-series csv or the builder workbook (sheet Ecosim_ts)."; return() }
+    r <- tryCatch({
+      o <- ecosim_read_obs(ob)
+      p <- ecospace_read_ts(trimws(input$esp_dir), o, groups = if (!is.null(rv$x)) rv$x$groups[, .(num, name)] else NULL)
+      h <- if (is.finite(input$espts_hold)) as.integer(input$espts_hold) else NULL
+      list(o = o, p = p[!is.na(group)], f = ecosim_fit(o, p[!is.na(group)], holdout_from = h), h = h, unmatched = unique(p[is.na(group), name]))
+    }, error = function(e) { tv$err <- conditionMessage(e); NULL })
+    if (is.null(r)) return()
+    tv$obs <- r$o; tv$pred <- r$p; tv$fit <- r$f; tv$hold <- r$h; tv$unmatched <- r$unmatched
+    fitted <- r$f[n >= 2][order(-wSS)]
+    updateSelectizeInput(session, "espts_pick", choices = stats::setNames(fitted$series, fitted$name), selected = utils::head(fitted$series, 12))
+  })
+  output$espts_summary <- renderUI({
+    if (!is.null(tv$err)) return(tags$div(class = "text-danger", tv$err))
+    f <- tv$fit; if (is.null(f)) return(.help("Choose the Ecospace maps folder above and the observed series, and press Compare the time series."))
+    ff <- f[n >= 2]; box <- function(n, lab, col = "#7a3e0c") tags$div(class = "dg-box", tags$span(class = "dg-num", style = paste0("color:", col), n), " ", lab)
+    yr <- range(tv$pred$year); yo <- range(tv$obs[kind %in% c("biomass", "catch"), year])
+    tagList(
+      if (yr[1] > yo[2] || yr[2] < yo[1]) tags$div(class = "alert alert-warning py-2 small", sprintf("The run covers %d-%d and the observations %d-%d: no year in common.", yr[1], yr[2], yo[1], yo[2])),
+      box(nrow(ff), sprintf("series compared (%d observations); %d not fitted", sum(ff$n), nrow(f) - nrow(ff))),
+      box(sum(ff$skill == "good"), "with good skill (MEF \u2265 0.5)", "#009E73"),
+      box(sum(ff$skill == "fair"), "fair (MEF 0\u20130.5)", SEV_COL[["warn"]]),
+      box(sum(ff$skill == "poor"), "poor (MEF < 0)", SEV_COL[["error"]]),
+      .help(sprintf("Run years %d-%d. %s", yr[1], yr[2],
+                    if (length(tv$unmatched)) paste0("Groups of the run without an observed series: ", paste(utils::head(tv$unmatched, 12), collapse = ", "), if (length(tv$unmatched) > 12) ", ..." , ".") else "")))
+  })
+  output$espts_table <- DT::renderDT({
+    f <- tv$fit; req(f)
+    keep <- intersect(c("name", "kind", "group", "weight", "n", "years", "q", "SS", "wSS", "r_log", "MEF", "RMSE", "RI", "bias", "skill",
+                        "n_fit", "MEF_fit", "n_holdout", "MEF_holdout", "RMSE_holdout", "bias_holdout", "note"), names(f))
+    f <- f[order(-fifelse(is.finite(wSS), wSS, -Inf)), keep, with = FALSE]
+    DT::datatable(f, rownames = FALSE, class = "compact hover", options = list(pageLength = 25, dom = "ftip", scrollX = TRUE)) |>
+      DT::formatSignif(intersect(c("q", "SS", "wSS", "r_log", "MEF", "RMSE", "RI", "bias", "MEF_fit", "MEF_holdout", "RMSE_holdout", "bias_holdout"), keep), 3) |>
+      DT::formatStyle("skill", target = "row", backgroundColor = DT::styleEqual(c("poor", "fair"), c("#fbd5d2", "#ffefc7")))
+  })
+  output$espts_plot <- renderPlot(.sim_fig(input$espts_pick, tv, "Observed (points) and Ecospace (line, mean of the map, times q)"), res = 110,
+                                  height = function() 120 + 230 * ceiling(max(1, length(input$espts_pick)) / 3))
+
   ## ---- Report: the checks run in this session --------------------------------
   output$dl <- downloadHandler(function() paste0("DiagnosEwE_", format(Sys.time(), "%Y%m%d"), ".zip"), function(file) {
-    validate(need(!is.null(rv$ch) || !is.null(sv$fit) || !is.null(ev$fit), "Run at least one check first."))
+    validate(need(!is.null(rv$ch) || !is.null(sv$fit) || !is.null(ev$fit) || !is.null(tv$fit), "Run at least one check first."))
     d <- file.path(tempdir(), paste0("dg_", as.integer(Sys.time()))); dir.create(d)
     w <- function(x, f) fwrite(x, file.path(d, f), sep = ";", dec = ",")
     txt <- c("DiagnosEwE - diagnostics of an EwE model", paste("Date:", format(Sys.time(), "%Y-%m-%d %H:%M")), "")
@@ -381,6 +439,14 @@ server <- function(input, output, session) {
       txt <- c(txt, paste("Ecospace maps:", input$esp_dir), paste("Observed distributions:", input$esp_obs),
                sprintf("Maps averaged over time steps %s.", paste(range(attr(ev$pred, "steps")), collapse = "-")),
                "Statistics: DiagnosEwE/lib_ecospace_checks.R (definitions and references in its header).", "")
+    }
+    if (!is.null(tv$fit)) {
+      w(tv$fit, "ecospace_timeseries_fit_by_series.csv"); w(ecosim_fit_table(tv$obs, tv$pred, tv$fit), "ecospace_timeseries_observed_predicted.csv")
+      pk <- tv$fit[n >= 2][order(-wSS)]$series
+      if (length(pk)) wm_save(file.path(d, "ecospace_timeseries_fit_worst12.png"), .sim_fig(utils::head(pk, 12), tv, "Observed (points) and Ecospace (line, times q)"),
+                              width = 183, height = 30 + 52 * ceiling(min(12, length(pk)) / 3), units = "mm")
+      txt <- c(txt, paste("Ecospace run (time series):", input$esp_dir), paste("Observed series:", input$espts_obs),
+               "Ecospace values: each time step's map averaged over the water cells, weighted by cell area, then averaged by year (DiagnosEwE/lib_ecospace_checks.R, ecospace_read_ts).", "")
     }
     writeLines(c(txt, "Nothing in the model was changed."), file.path(d, "README.txt"))
     old <- setwd(d); on.exit(setwd(old))
