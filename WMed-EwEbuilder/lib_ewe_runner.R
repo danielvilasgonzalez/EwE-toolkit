@@ -378,6 +378,26 @@ ewer_runinfo <- function(s) {
 }
 `%||%` <- function(a, b) if (is.null(a) || length(a) == 0) b else a
 
+## --- What produced a run (written to meta.json as "provenance") -----------------
+## runner image and its digest (the exact build), the toolkit's git commit, and an
+## MD5 fingerprint of each model file, so a result can be traced and run again.
+.ewer_provenance <- function(model_dir) {
+  dig <- tryCatch({ d <- .ewer_sys(c("image", "inspect", "--format", "{{index .RepoDigests 0}}", EWER_IMAGE), 30)
+                    if (.ewer_ok(d) && length(d)) trimws(d[1]) else NA_character_ }, error = function(e) NA_character_)
+  gd <- get0("git_dir", envir = .GlobalEnv, ifnotfound = NULL)
+  commit <- if (!is.null(gd) && exists(".wmed_git_commit", mode = "function")) tryCatch(.wmed_git_commit(gd), error = function(e) NA_character_) else NA_character_
+  mf <- list.files(model_dir, pattern = "\\.(eiixml|ewemdb|xml)$", full.names = TRUE, ignore.case = TRUE)
+  list(runner_image = EWER_IMAGE, runner_image_digest = dig, toolkit_commit = commit,
+       model_files_md5 = as.list(stats::setNames(unname(tools::md5sum(mf)), basename(mf))))
+}
+## EwE version from the header of the run's first csv ("EwEVersion,...")
+.ewer_ewe_version <- function(out_dir) {
+  f <- head(list.files(out_dir, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE), 1)
+  if (!length(f)) return(NA_character_)
+  l <- grep("^EwEVersion", readLines(f, n = 10, warn = FALSE), value = TRUE)
+  if (length(l)) gsub('^EwEVersion,"?|"$', "", l[1]) else NA_character_
+}
+
 ## --- Runs -------------------------------------------------------------------------
 ## Start a run in the background (detached container). Returns the run id.
 ewer_start <- function(runs_dir, model_dir, runinfo, label = "", extra_dir = NULL, meta = list()) {
@@ -400,7 +420,7 @@ ewer_start <- function(runs_dir, model_dir, runinfo, label = "", extra_dir = NUL
             "-e", "RUN_INFO_PATH=/etc/config/runinfo.json", "-e", "INPUT_DIRECTORY=/in", "-e", "OUTPUT_DIRECTORY=/out", EWER_IMAGE)
   r <- .ewer_sys(args, 1800)
   meta <- c(list(id = id, label = label, model_dir = nm(model_dir), container = cname, started = format(Sys.time()),
-                 status = if (.ewer_ok(r)) "running" else "failed"), meta)
+                 status = if (.ewer_ok(r)) "running" else "failed"), meta, provenance = list(.ewer_provenance(model_dir)))
   if (!.ewer_ok(r)) { meta$error <- paste(r, collapse = " "); writeLines(r, file.path(rd, "log.txt")) }
   jsonlite::write_json(meta, file.path(rd, "meta.json"), auto_unbox = TRUE, pretty = TRUE)
   id
@@ -416,6 +436,7 @@ ewer_poll <- function(runs_dir, id) {
   ## finished: success when the log says so and nothing failed
   ok <- any(grepl("Run completed", lg)) && !any(grepl("Run errors encountered|Unhandled exception|^! ", lg))
   m$status <- if (ok) "done" else "failed"; m$finished <- format(Sys.time())
+  if (ok) { v <- .ewer_ewe_version(file.path(rd, "out")); if (!is.na(v)) m$provenance$ewe_version <- v }
   if (any(grepl("^qemu: uncaught target signal", lg)))
     m$error <- "Crashed in Docker's QEMU emulation: turn on Rosetta in Docker Desktop (Settings > General) and run again."
   .ewer_sys(c("rm", m$container), 60)

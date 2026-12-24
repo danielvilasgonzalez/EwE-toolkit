@@ -34,6 +34,7 @@ suppressPackageStartupMessages({ library(shiny); library(data.table); library(gg
 .repo <- local({ d <- normalizePath(.app_dir); for (i in 1:5) { if (file.exists(file.path(d, "shared", "suite_style.R"))) break; d <- dirname(d) }; d })
 source(file.path(.repo, "shared", "suite_style.R"))
 source(file.path(.repo, "shared", "figure_style.R"))
+renderPlot <- wm_render_plot   # every plot on the page in the shared style (shared/figure_style.R)
 source(file.path(.repo, "DiagnosEwE", "lib_ecopath_checks.R"))
 source(file.path(.repo, "DiagnosEwE", "lib_ecosim_checks.R"))
 source(file.path(.repo, "DiagnosEwE", "lib_ecospace_checks.R"))

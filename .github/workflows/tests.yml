@@ -1,0 +1,51 @@
+## Runs the toolkit's tests on every push and pull request, on macOS,
+## Windows and Linux (the computers the group uses), and refuses large files.
+## To turn it on, from the repository folder:
+##   mkdir -p .github/workflows && mv tools/github_tests.yml .github/workflows/tests.yml
+name: tests
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install the packages (renv.lock when present)
+        shell: Rscript {0}
+        run: |
+          options(repos = c(CRAN = "https://cloud.r-project.org"))
+          if (file.exists("renv.lock")) {
+            install.packages("renv"); renv::restore(lockfile = "renv.lock", prompt = FALSE)
+          } else {
+            install.packages(c("testthat", "data.table", "jsonlite", "ggplot2", "patchwork", "scales",
+                               "readxl", "openxlsx", "shiny", "bslib", "sf", "terra"))
+          }
+          if (!requireNamespace("testthat", quietly = TRUE)) install.packages("testthat")
+      - name: Run the tests
+        shell: Rscript {0}
+        run: |
+          res <- testthat::test_dir("tests/testthat", reporter = "summary", stop_on_failure = TRUE)
+
+  large-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No new file over 5 MB (data and figures belong in the shared data folder or a release)
+        shell: bash
+        run: |
+          base="${{ github.event.before }}"
+          if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null; then base=$(git rev-list --max-parents=0 HEAD | tail -1); fi
+          big=$(git diff --name-only --diff-filter=AM "$base" HEAD | while read -r f; do [ -f "$f" ] && [ $(stat -c%s "$f") -gt 5000000 ] && echo "$f ($(( $(stat -c%s "$f") / 1000000 )) MB)"; done)
+          if [ -n "$big" ]; then echo "Files over 5 MB:"; echo "$big"; exit 1; fi
+          echo "No file over 5 MB."

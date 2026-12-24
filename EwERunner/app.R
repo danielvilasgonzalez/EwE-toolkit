@@ -31,6 +31,7 @@ suppressPackageStartupMessages({ library(shiny); library(data.table); library(gg
 source(file.path(.repo, "WMed-EwEbuilder", "lib_ewe_runner.R"))
 source(file.path(.repo, "shared", "suite_style.R"))          # the look of the EwE tool suite
 source(file.path(.repo, "shared", "figure_style.R"))         # wm_theme(): the shared figure style
+renderPlot <- wm_render_plot   # every plot on the page in the shared style (shared/figure_style.R)
 out_dir <- tryCatch({ source(file.path(.repo, "WMed-EwEbuilder", "wmed_paths.R")); wmed_set_paths(git_dir = .repo, quiet = TRUE); get("out_dir", envir = .GlobalEnv) },
                     error = function(e) NA_character_)
 if (is.null(out_dir) || is.na(out_dir)) out_dir <- path.expand("~/WMed_EwE_output")

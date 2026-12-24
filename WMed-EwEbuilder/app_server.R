@@ -14,6 +14,17 @@
 ## Paths: found by wmed_paths.R, the same way run_pipeline_demo.R finds them.
 .git_dir <- normalizePath("..")   # this .qmd sits in <git_dir>/scripts
 if (!exists("wm_theme", mode = "function")) source(file.path(.git_dir, "shared", "figure_style.R"), local = TRUE)   # shared figure style
+## Every ggplot on this page goes through the shared style (wm_finish in
+## shared/figure_style.R): the same text sizes, frame and colours as the saved
+## figures, with titles at 14 pt on screen whatever the plot width.
+renderPlot <- function(expr, ..., env = parent.frame(), quoted = FALSE) {
+  if (!quoted) expr <- substitute(expr)
+  f <- shiny::exprToFunction(expr, env, quoted = TRUE)
+  shiny::renderPlot({
+    p <- f()
+    if (inherits(p, c("ggplot", "patchwork")) && exists("wm_finish", mode = "function")) tryCatch(wm_finish(p, 10, 7, base_pt = 14), error = function(e) p) else p
+  }, ...)
+}
 source(file.path(.git_dir, "WMed-EwEbuilder", "wmed_paths.R"), local = TRUE)
 .paths <- wmed_find_paths(.git_dir)  # config.local.R > config.R > standard pCloud Drive place
 ## Paths shown on the page: the real full path on this computer (e.g.

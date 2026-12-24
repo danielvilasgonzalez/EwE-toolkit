@@ -1,47 +1,8 @@
 ## WMed-EwEbuilder - building Ecopath with Ecosim inputs for the Western Mediterranean
 ## (biomass, fisheries, P/B, Q/B, traits and diets). This file: 04_diets.R
-## PNG resolution of every plot (dots per inch). 300 keeps small labels
-## (FG names, diet heatmap) sharp when zoomed in; 150 = old, smaller files.
-## Every saved plot: white background and text no smaller than the sizes
-## below (titles, subtitles, axis text and titles, facet labels, legends),
-## so figures are easy to read on screen and in the page. Text that is
-## already larger is kept. Plots with many small panels (> 20) get a
-## smaller minimum for axis and facet text so labels do not collide.
-## Pass readable = FALSE for dense heatmaps with one label per FG.
-.readable <- function(p) {
-  if (!inherits(p, "ggplot") || inherits(p, "patchwork")) return(p)
-  n_panels <- tryCatch(nrow(ggplot2::ggplot_build(p)$layout$layout), error = function(e) 1L)
-  dense <- isTRUE(n_panels > 20)
-  mins <- c(plot.title = 16, plot.subtitle = 12, plot.caption = 11, axis.title = 13,
-            axis.text.x.bottom = if (dense) 10 else 12, axis.text.x.top = if (dense) 10 else 12,
-            axis.text.y.left = if (dense) 10 else 12, axis.text.y.right = if (dense) 10 else 12,
-            strip.text.x = if (dense) 10.5 else 13, strip.text.y = if (dense) 10.5 else 13,
-            legend.title = 13, legend.text = 12)
-  th <- tryCatch(ggplot2:::plot_theme(p), error = function(e) ggplot2::theme_get() + p$theme)
-  for (el in names(mins)) {
-    e <- tryCatch(ggplot2::calc_element(el, th), error = function(e) NULL)
-    if (is.null(e) || inherits(e, "element_blank")) next          # hidden on purpose (or not used): leave it
-    if (!is.numeric(e$size) || e$size < mins[[el]])
-      p <- p + do.call(ggplot2::theme, stats::setNames(list(ggplot2::element_text(size = mins[[el]])), el))
-  }
-  p
-}
-## PNGs are drawn with ragg when installed: several times faster than the
-## default png() device, above all on Windows (where the 30-panel
-## coverage map took ~3 min instead of ~20 s on a Mac), same look.
-## Gradient legends (colour bars) get a thin black frame in every figure
-## (ggplot2 >= 3.5: theme element legend.frame; older versions: unchanged).
-.frame_legends <- function(p) {
-  if (utils::packageVersion("ggplot2") < "3.5.0") return(p)
-  th <- ggplot2::theme(legend.frame = ggplot2::element_rect(colour = "black", linewidth = 0.4))
-  if (inherits(p, "patchwork")) p & th else if (inherits(p, "ggplot")) p + th else p
-}
-ggsave <- function(filename, plot = ggplot2::last_plot(), ..., bg = "white", readable = TRUE) {
-  dots <- list(...)
-  if (is.null(dots$device) && grepl("\\.png$", filename, ignore.case = TRUE) && requireNamespace("ragg", quietly = TRUE))
-    dots$device <- ragg::agg_png
-  do.call(ggplot2::ggsave, c(list(filename, .frame_legends(if (isTRUE(readable)) .readable(plot) else plot)), dots, list(bg = bg)))
-}
+## Saving figures: ggsave() comes from shared/figure_style.R (loaded with the
+## folders below), so every figure gets the same text sizes, frame, colours
+## and pixel width. Do not define a local ggsave() here.
 if (!exists("PLOT_DPI", envir = .GlobalEnv, inherits = FALSE)) PLOT_DPI <- 300
 
 ## --- Folders on any laptop (wmed_paths.R) ----------------------------------

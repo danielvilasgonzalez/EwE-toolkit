@@ -35,6 +35,7 @@ options(shiny.maxRequestSize = 1024 * 1024^2)   # uploads up to 1 GB (PDFs, the 
 source(file.path(.app_dir, "lib_dietminer.R"))
 source(file.path(dirname(.app_dir), "shared", "suite_style.R"))   # the look of the EwE tool suite (shared/suite_style.R)
 source(file.path(dirname(.app_dir), "shared", "figure_style.R"))  # wm_theme(): the shared figure style
+renderPlot <- wm_render_plot   # every plot on the page in the shared style (shared/figure_style.R)
 .root <- if (is.na(.repo)) dirname(.app_dir) else .repo
 out_dir <- tryCatch({ source(file.path(.repo, "WMed-EwEbuilder", "wmed_paths.R")); wmed_set_paths(git_dir = .repo, quiet = TRUE); get("out_dir", envir = .GlobalEnv) },
                     error = function(e) NA_character_)

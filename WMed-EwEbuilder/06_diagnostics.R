@@ -1,47 +1,8 @@
 ## WMed-EwEbuilder - building Ecopath with Ecosim inputs for the Western Mediterranean
 ## (biomass, fisheries, P/B, Q/B, traits and diets). This file: 06_diagnostics.R
-## PNG resolution of every plot (dots per inch). 300 keeps small labels
-## (FG names, diet heatmap) sharp when zoomed in; 150 = old, smaller files.
-## Every saved plot: white background and text no smaller than the sizes
-## below (titles, subtitles, axis text and titles, facet labels, legends),
-## so figures are easy to read on screen and in the page. Text that is
-## already larger is kept. Plots with many small panels (> 20) get a
-## smaller minimum for axis and facet text so labels do not collide.
-## Pass readable = FALSE for dense heatmaps with one label per FG.
-.readable <- function(p) {
-  if (!inherits(p, "ggplot") || inherits(p, "patchwork")) return(p)
-  n_panels <- tryCatch(nrow(ggplot2::ggplot_build(p)$layout$layout), error = function(e) 1L)
-  dense <- isTRUE(n_panels > 20)
-  mins <- c(plot.title = 16, plot.subtitle = 12, plot.caption = 11, axis.title = 13,
-            axis.text.x.bottom = if (dense) 10 else 12, axis.text.x.top = if (dense) 10 else 12,
-            axis.text.y.left = if (dense) 10 else 12, axis.text.y.right = if (dense) 10 else 12,
-            strip.text.x = if (dense) 10.5 else 13, strip.text.y = if (dense) 10.5 else 13,
-            legend.title = 13, legend.text = 12)
-  th <- tryCatch(ggplot2:::plot_theme(p), error = function(e) ggplot2::theme_get() + p$theme)
-  for (el in names(mins)) {
-    e <- tryCatch(ggplot2::calc_element(el, th), error = function(e) NULL)
-    if (is.null(e) || inherits(e, "element_blank")) next          # hidden on purpose (or not used): leave it
-    if (!is.numeric(e$size) || e$size < mins[[el]])
-      p <- p + do.call(ggplot2::theme, stats::setNames(list(ggplot2::element_text(size = mins[[el]])), el))
-  }
-  p
-}
-## PNGs are drawn with ragg when installed: several times faster than the
-## default png() device, above all on Windows (where the 30-panel
-## coverage map took ~3 min instead of ~20 s on a Mac), same look.
-## Gradient legends (colour bars) get a thin black frame in every figure
-## (ggplot2 >= 3.5: theme element legend.frame; older versions: unchanged).
-.frame_legends <- function(p) {
-  if (utils::packageVersion("ggplot2") < "3.5.0") return(p)
-  th <- ggplot2::theme(legend.frame = ggplot2::element_rect(colour = "black", linewidth = 0.4))
-  if (inherits(p, "patchwork")) p & th else if (inherits(p, "ggplot")) p + th else p
-}
-ggsave <- function(filename, plot = ggplot2::last_plot(), ..., bg = "white", readable = TRUE) {
-  dots <- list(...)
-  if (is.null(dots$device) && grepl("\\.png$", filename, ignore.case = TRUE) && requireNamespace("ragg", quietly = TRUE))
-    dots$device <- ragg::agg_png
-  do.call(ggplot2::ggsave, c(list(filename, .frame_legends(if (isTRUE(readable)) .readable(plot) else plot)), dots, list(bg = bg)))
-}
+## Saving figures: ggsave() comes from shared/figure_style.R (loaded with the
+## folders below), so every figure gets the same text sizes, frame, colours
+## and pixel width. Do not define a local ggsave() here.
 if (!exists("PLOT_DPI", envir = .GlobalEnv, inherits = FALSE)) PLOT_DPI <- 300
 
 ## --- Folders on any laptop (wmed_paths.R) ----------------------------------
@@ -842,12 +803,18 @@ validation_plots <- list()
 plot_text_list <- function(lines, title, subtitle = NULL, max_lines = 45) {
   if (length(lines) == 0) return(NULL)
   shown <- if (length(lines) > max_lines) c(lines[seq_len(max_lines)], paste0("... and ", length(lines) - max_lines, " more (see the REVIEW csv)")) else lines
+  ## each item wrapped to the page width (about 110 characters at 10 x 7 in), a
+  ## blank line between items; plain font, so it reads like the rest of the figures
+  wrapped <- vapply(shown, function(l) paste(strwrap(l, 110, exdent = 4), collapse = "\n"), "", USE.NAMES = FALSE)
+  n_lines <- vapply(strsplit(wrapped, "\n", fixed = TRUE), length, 1L)
+  y <- rev(cumsum(rev(n_lines + 0.6)))
   ggplot() +
-    annotate("text", x = 0, y = rev(seq_along(shown)), label = shown, hjust = 0, size = 3.1, family = "mono") +
-    xlim(0, 1) + ylim(0, length(shown) + 1) +
+    annotate("text", x = 0, y = y, label = wrapped, hjust = 0, vjust = 1, size = 3.2, lineheight = 0.95) +
+    scale_x_continuous(limits = c(0, 1), expand = c(0, 0)) + scale_y_continuous(limits = c(0, max(y) + 0.5), expand = c(0, 0)) +
     labs(title = title, subtitle = subtitle) +
     theme_void(base_size = 10) +
-    theme(plot.title = element_text(hjust = 0, face = "bold"), plot.subtitle = element_text(hjust = 0, size = 8, colour = "grey40"))
+    theme(plot.title = element_text(hjust = 0), plot.subtitle = element_text(hjust = 0, colour = "grey40"),
+          plot.margin = margin(8, 8, 8, 8))
 }
 
 ## 1) PB/QB plausibility - richer than the pre-existing PQ_ratio_by_fg.png
@@ -980,12 +947,13 @@ validation_plots[["05b_ecobase_sourced_rows_excluded"]] <- tryCatch({
 validation_plots[["07_temporal_mismatch"]] <- tryCatch({
   files <- .current_files(Sys.glob(file.path(out_dir, "biomass", "temporal_mismatch_REVIEW_*.csv")))
   if (length(files) == 0) stop("no temporal_mismatch_REVIEW_*.csv files found")
-  d <- rbindlist(lapply(files, function(f) { x <- fread(f); x[, source_file := basename(f)]; x }), fill = TRUE)
+  d <- rbindlist(lapply(files, function(f) { x <- fread(f)
+    x[, source_file := gsub("_", " ", sub("\\.csv$", "", sub("^temporal_mismatch_REVIEW_", "", basename(f))))]; x }), fill = TRUE)   # "Marine megafauna biomass", not the file name
   if (nrow(d) == 0) stop("all temporal_mismatch_REVIEW_*.csv files were empty")
   ## One bar per Group x file: several Years of the same Group gave
   ## duplicated labels ("factor level [3] is duplicated") - keep the
   ## largest gap per label.
-  d[, label := paste0(Group, " (", source_file, ")")]
+  d[, label := paste0(Group, " (", sub(" biomass$", "", source_file), ")")]
   d <- d[order(-abs(gap_years))][!duplicated(label)][seq_len(min(.N, 25))]
   d[, label := factor(label, levels = rev(label))]
   ggplot(d, aes(x = gap_years, y = label, fill = source_file)) +
@@ -993,7 +961,7 @@ validation_plots[["07_temporal_mismatch"]] <- tryCatch({
     geom_vline(xintercept = 0, colour = "grey50") +
     labs(title = "Temporal-baseline mismatch: how far each measurement is from the Ecopath target year",
          subtitle = "Positive = measured AFTER the Ecopath baseline year; flagged, not numerically corrected",
-         x = "Gap (years)", y = NULL, fill = "Source file") +
+         x = "Gap (years)", y = NULL, fill = "Source", caption = "Tables: biomass/temporal_mismatch_REVIEW_*.csv") +
     wm_theme(base_size = 9) + theme(legend.position = "bottom")
 }, error = function(e) { message("[06_diagnostics.R plot] temporal mismatch skipped - ", conditionMessage(e)); NULL })
 
@@ -2747,7 +2715,8 @@ if (length(validation_plots) == 0) {
   ## Larger text on each page, except the tall one-row-per-FG pages, which
   ## would not fit an 8-inch page at that size (their PNGs are 14 in tall).
   .tall <- c("01b_biomass_vs_old_model_by_fg", "01c_biomass_vs_old_model_as_published", "16_pedigree", "15d_all_models_B", "15d_all_models_PB", "15d_all_models_QB", "12c_F_by_fleet")
-  for (nm in names(validation_plots)) print(if (nm %in% .tall) validation_plots[[nm]] else .readable(validation_plots[[nm]]))
+  .fin <- function(p) if (exists("wm_finish", mode = "function") && inherits(p, c("ggplot", "patchwork"))) wm_finish(p, 11, 8) else p
+  for (nm in names(validation_plots)) print(if (nm %in% .tall) validation_plots[[nm]] else .fin(validation_plots[[nm]]))
   dev.off()
   ## The per-FG biomass-vs-old-model plot has ~one row per FG
   ## (potentially 90+) - the shared 10x7in PNG size every other check uses
