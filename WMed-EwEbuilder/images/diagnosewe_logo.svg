@@ -11,5 +11,5 @@
   </g>
   <text x="580" y="182" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="84" font-weight="bold" fill="#7a3e0c">Diagnos<tspan fill="#b45f13" font-weight="normal">EwE</tspan></text>
   <text x="584" y="236" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="29" fill="#b45f13">Diagnostics of Ecopath, Ecosim and Ecospace models</text>
-  <text x="584" y="280" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="25" fill="#e39a45">inputs · plausibility · fit · validation</text>
+  <text x="584" y="280" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="25" fill="#e39a45">outputs · skill assessment · fitting · validation</text>
 </svg>
