@@ -1638,7 +1638,9 @@ run_pipeline <- function(metaweb_path = METAWEB_XLSX_PATH,
     hm <- merge(CJ(predator_fg = lev_names, prey_fg = lev_names), hm, by = c("predator_fg", "prey_fg"), all.x = TRUE)
     ## Ecopath layout: prey in rows (FG 1 at the top), predators in columns
     hm[, prey := factor(prey_fg, levels = rev(lev_names), labels = rev(lev_labels))]   # rev: FG 1 at the top
-    hm[, predator := factor(predator_fg, levels = lev_names, labels = lev_labels)]
+    ## columns: FG number only (80 names cannot fit across the top; the rows give each number its name)
+    lev_num <- c(format(fg_order$FG_number, trim = TRUE, drop0trailing = TRUE), sort(extra))
+    hm[, predator := factor(predator_fg, levels = lev_names, labels = lev_num)]
     ## FG_group column (optional): blocks of the matrix per group, groups in
     ## the order of their first FG number, group names as strip labels
     if (has_group) {
@@ -1657,9 +1659,9 @@ run_pipeline <- function(metaweb_path = METAWEB_XLSX_PATH,
       scale_fill_viridis_c(option = "magma", direction = -1, na.value = "grey95", limits = c(0, NA)) +
       labs(title = "Diet composition matrix (Ecopath_diet)",
            subtitle = "Rows = prey FG, columns = predator FG (Ecopath layout), both in FG-number order (FG_WMed_2026.csv). Each column sums to ~1; colour = share of that prey in the predator's diet",
-           x = "Predator FG", y = "Prey FG", fill = "Diet\nproportion") +
+           x = "Predator FG (number, named in the rows)", y = "Prey FG", fill = "Diet\nproportion") +
       wm_theme(base_size = 9) +
-      theme(axis.text.x.top = element_text(angle = 90, hjust = 0, vjust = 0.5, size = 8.5),
+      theme(axis.text.x.top = element_text(angle = 90, hjust = 0, vjust = 0.5, size = 7),
             axis.text.y = element_text(size = 8.5), panel.grid = element_blank(), legend.position = "right",
             plot.title = element_text(size = 16), plot.subtitle = element_text(size = 11),
             strip.text.x = element_text(size = 9, angle = 90, hjust = 0), strip.text.y.left = element_text(size = 9, angle = 0, hjust = 1),
@@ -1668,7 +1670,7 @@ run_pipeline <- function(metaweb_path = METAWEB_XLSX_PATH,
   if (!is.null(p_diet_matrix)) {
     n_fg_side <- nlevels(p_diet_matrix$data$predator)   # every FG of FG_WMed_2026.csv, also those with no diet rows
     ggsave(file.path(diets_plot_dir, "diet_matrix_heatmap.png"), p_diet_matrix,
-           width = max(10, 0.13 * n_fg_side), height = max(9, 0.13 * n_fg_side), dpi = PLOT_DPI, bg = "white", limitsize = FALSE, readable = FALSE)   # one label per FG: own text sizes
+           width = max(10, 4 + 0.13 * n_fg_side), height = max(9, 2 + 0.13 * n_fg_side), dpi = PLOT_DPI, bg = "white", limitsize = FALSE, readable = FALSE)   # one label per FG: own text sizes
     message("[04_diets.R] Saved diet_matrix_heatmap.png (", n_fg_side, " FG(s) on each axis, in ", diets_plot_dir, ").")
   }
   

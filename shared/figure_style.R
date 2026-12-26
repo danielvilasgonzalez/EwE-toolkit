@@ -318,7 +318,10 @@ wm_finish <- function(p, width_in, height_in = 0.7 * width_in, readable = TRUE, 
       avail <- if (ax == "y") 0.8 * h_in * 72 / nrow_p else 0.85 * sub_width_in * 72 / ncol_p
       cap <- avail / (n * 1.2)
       if (ax == "x") {
-        ang <- tryCatch(ggplot2::calc_element("axis.text.x.bottom", th)$angle, error = function(e) 0)
+        ## the angle of the x axis that is drawn (top or bottom)
+        ang <- max(abs(c(tryCatch(ggplot2::calc_element("axis.text.x.bottom", th)$angle, error = function(e) 0),
+                         if (identical(tryCatch(pp$x$position, error = function(e) NULL), "top") || any(vapply(p$scales$scales, function(s) "x" %in% s$aesthetics && identical(s$position, "top"), TRUE)))
+                           tryCatch(ggplot2::calc_element("axis.text.x.top", th)$angle, error = function(e) 0))), na.rm = TRUE)
         if (!isTRUE(abs(ang) >= 45)) {
           ## upright category labels side by side: small enough to fit the panel width
           if (!is.character(lab) || suppressWarnings(!anyNA(as.numeric(lab)))) next
@@ -354,6 +357,8 @@ wm_finish <- function(p, width_in, height_in = 0.7 * width_in, readable = TRUE, 
                plot.title.position = "plot", plot.caption.position = "plot",
                axis.ticks.length = grid::unit(2.5 * k, "pt"),
                panel.grid.minor = ggplot2::element_blank())
+  ## panel drawn over the data (panel.ontop, e.g. a graticule over maps): a white panel would hide every layer
+  if (isTRUE(tryCatch(ggplot2::calc_element("panel.ontop", th), error = function(e) FALSE))) more$panel.background <- ggplot2::element_rect(fill = NA, colour = NA)
   if (is_map) {
     more$panel.border <- ggplot2::element_rect(colour = "black", fill = NA, linewidth = lw)
     more$axis.line <- ggplot2::element_blank()
