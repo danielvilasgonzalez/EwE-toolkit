@@ -297,7 +297,8 @@ GSA_COASTAL_STATE <- list("1" = "Spain", "2" = "Spain", "3" = "Morocco", "4" = "
                           "12" = "Tunisia", "13" = "Tunisia", "14" = "Tunisia")
 ## GFCM divisions -> GSAs (GFCM Res. GFCM/33/2009/2): the area a GFCM catch
 ## record comes from, used to split NEI catch by that area's biomass.
-GFCM_DIVISION_GSAS <- list("37.1.1" = 1:6, "37.1.2" = 7, "37.1.3" = 8:12)
+GFCM_DIVISION_GSAS <- list("37.1.1" = 1:6, "37.1.2" = 7, "37.1.3" = 8:12,
+                           "Balearic" = 1:6, "Gulf of Lion" = 7, "Gulf of Lions" = 7, "Sardinia" = 8:12)   # GFCM tables give the division name
 TARGET_COUNTRIES <- if (exists("TARGET_COUNTRIES_OVERRIDE", envir = .GlobalEnv, inherits = FALSE)) TARGET_COUNTRIES_OVERRIDE else
   unique(unlist(GSA_COASTAL_STATE[as.character(FILTER_AREAS)]))
 
@@ -1605,6 +1606,19 @@ if (isTRUE(NEI_SPLIT_BY_REGION)) {
   }
   integer(0)
 }
+## Catch by species x country x GFCM division x year, with the GSAs it can
+## come from (the division's GSAs on the country's coast, .region_gsas):
+## 06_diagnostics.R compares F with each assessed stock inside its own GSAs.
+tryCatch({
+  .csd <- ts_data$country_species_ts[Country %in% TARGET_COUNTRIES & Year >= START_YEAR,
+                                     .(Catch_t = sum(Catch, na.rm = TRUE)), by = .(Year, Country, Division, Species)]
+  .cd <- unique(.csd[, .(Country, Division)])
+  .cd[, GSAs := vapply(seq_len(.N), function(i) paste(.region_gsas(Country[i], Division[i]), collapse = ","), "")]
+  .csd <- merge(.csd, .cd, by = c("Country", "Division"))
+  fwrite(.csd[order(Species, Year, Country, Division)], file.path(csv_out_dir, "catch_species_country_division_year.csv"))
+  message("\n[Catch by area] catch_species_country_division_year.csv: ", nrow(.csd), " rows; GSAs per country x division: ",
+          .cd[, paste0(Country, " in ", Division, " = GSA ", GSAs, collapse = "; ")])
+}, error = function(e) message("[Catch by area] catch_species_country_division_year.csv not written - ", conditionMessage(e)))
 .reg_w_cache <- new.env()
 .reg_split_w <- function(sp, gsas) {
   k <- paste(sp, paste(gsas, collapse = ","), sep = "|")

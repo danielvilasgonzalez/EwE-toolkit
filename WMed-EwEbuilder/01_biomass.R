@@ -1368,6 +1368,32 @@ if (!isTRUE(APPLY_CATCHABILITY)) {
       message("[Catchability] ", nrow(.fq), " species q taken from the 'q' column of the FG file (wins over ", basename(CATCHABILITY_CSV_PATH), ").")
     }
   }
+  ## Assessed species: q implied by the stock assessments (survey biomass
+  ## without q / assessment total biomass, same GSAs and years), written by
+  ## 06_diagnostics.R (validation/catchability_q_from_assessments.csv) - the
+  ## method the literature table already uses for hake, red mullet, rose
+  ## shrimp and Norway lobster. Every other species keeps the literature q.
+  ## The FG file's q column still wins. CATCHABILITY_FROM_ASSESSMENTS = FALSE
+  ## keeps the literature q for all species.
+  if (!exists("CATCHABILITY_FROM_ASSESSMENTS", envir = .GlobalEnv, inherits = FALSE)) CATCHABILITY_FROM_ASSESSMENTS <- TRUE
+  .qa_f <- file.path(out_dir, "validation", "catchability_q_from_assessments.csv")
+  if (isTRUE(CATCHABILITY_FROM_ASSESSMENTS) && file.exists(.qa_f)) {
+    .qa <- tryCatch({
+      .x <- fread(.qa_f); if ("use" %in% names(.x)) .x <- .x[use %in% TRUE]   # well-supported values only (see the reason column)
+      .x[is.finite(q_assessment) & q_assessment > 0, .(ScientificName = .clean_sp_name(species), q = pmin(1, q_assessment))]
+    }, error = function(e) NULL)
+    if (!is.null(.qa) && nrow(.qa)) {
+      if (exists(".fq") && nrow(.fq)) .qa <- .qa[!ScientificName %in% .fq$ScientificName]
+      .old <- CATCHABILITY_TABLE[ScientificName %in% .qa$ScientificName]
+      CATCHABILITY_TABLE <- rbind(.qa, CATCHABILITY_TABLE[!ScientificName %in% .qa$ScientificName])
+      message("[Catchability] q from stock assessments for ", nrow(.qa), " species (", basename(.qa_f), "): ",
+              paste(sprintf("%s %s -> %.3g", .qa$ScientificName, ifelse(.qa$ScientificName %in% .old$ScientificName,
+                    sprintf("%.3g", .old$q[match(.qa$ScientificName, .old$ScientificName)]), "none"), .qa$q), collapse = "; "),
+              ". The other species keep the literature q.")
+    }
+  } else if (isTRUE(CATCHABILITY_FROM_ASSESSMENTS)) {
+    message("[Catchability] ", .qa_f, " not found yet (06_diagnostics.R writes it) - literature q for all species this run.")
+  }
   ## species_taxonomy (built above, right after Step 4) is what makes
   ## the genus/order/class/phylum-level entries in this table (e.g.
   ## "Isopoda", "Cirolana spp", "Hydrozoa", "Cnidaria") actually
@@ -3523,6 +3549,9 @@ if (exists("medias_fgs") && length(medias_fgs) > 0) tryCatch({
     if (exists("acoustic_sp_by_gsa") && is.data.frame(acoustic_sp_by_gsa) && nrow(acoustic_sp_by_gsa))
       .bg <- rbind(.bg, acoustic_sp_by_gsa[, .(AreaID, Year, FG_num, FG_name, ScientificName, biomass_t = species_biomass_t, Survey = "MEDIAS")])
     .bg <- .bg[, .(biomass_t = mean(biomass_t, na.rm = TRUE)), by = .(AreaID, Year, FG_num, FG_name, ScientificName)]
+    ## per year too (biomass / q, t in the surveyed strata): 06_diagnostics.R
+    ## compares F with each assessed stock inside the stock's own GSAs
+    fwrite(.bg[order(AreaID, FG_num, ScientificName, Year)], file.path(csv_out_dir, "species_biomass_by_gsa_year.csv"))
     .bg <- .bg[, .(biomass_t = mean(biomass_t, na.rm = TRUE), n_years = .N), by = .(AreaID, FG_num, FG_name, ScientificName)]
     fwrite(.bg[order(AreaID, FG_num, -biomass_t)], file.path(csv_out_dir, "species_biomass_by_gsa.csv"))
     message("Saved species_biomass_by_gsa.csv (", nrow(.bg), " species x GSA rows, ", uniqueN(.bg$AreaID),
