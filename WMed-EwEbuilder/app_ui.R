@@ -498,7 +498,7 @@ tagList(
             downloadButton("dl_ecopath_checks", "Download the table (csv)", class = "btn-sm btn-outline-secondary")),
         uiOutput("ec_summary"),
         tags$div(style = "overflow-x:auto", DT::DTOutput("ec_table")),   # scrolls sideways without DataTables scrollX, which fails inside a closed card
-        tags$div(class = "wm-help mt-1", "Columns: B biomass (t/km\u00b2), PB and QB (/year), PQ = P/B / Q/B, catch = landings + discards (t/km\u00b2/year), F = catch / B, EE = (predation + catch) / production, EE_pred and EE_fish its two parts, diet_sum the FG's diet column, main_predators who eats most of a group with EE above 1."))),
+        tags$div(class = "wm-help mt-1", "Columns: B biomass (t/km\u00b2), PB and QB (/year), PQ = P/B / Q/B, catch = landings + discards (t/km\u00b2/year), F = catch / B, EE = (predation + catch) / production, EE_pred and EE_fish its two parts, EE_cause why EE is above 1 (predation, catch or both) and what_to_check where to look, diet_sum the FG's diet column, main_predators who eats most of a group with EE above 1."))),
     tags$details(class = "card mb-3", id = "wm-mgmt-box",
       tags$summary(class = "card-header py-2", tags$strong("Fisheries management measures explorer")),
       tags$div(class = "wm-help px-3 pt-2", "Spatial measures in force at any time between the two years (EU, GFCM and national acts, data/management_measures/): closures, depth and coastal limits, fisheries restricted areas. Choosing a country keeps the measures that apply to its fleets and zooms to its GSAs (outlined). Click an area for the measure and its legal reference."),

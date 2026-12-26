@@ -170,8 +170,24 @@ ecopath_input_checks <- function(x, lim = CHECK_LIMITS) {
     s <- sort(e[e > 0] / sum(e), decreasing = TRUE)[1:min(3, sum(e > 0))]
     set(g, k, "main_predators", paste(sprintf("%s %.0f%%", g$name[match(as.integer(names(s)), g$num)], 100 * s), collapse = ", "))
   }
+  ## why EE is above 1, in words: predation, catch, or both
+  ##   predation: predation alone exceeds production (EE_pred > 1)
+  ##   catch:     catch alone exceeds production (EE_fish > 1, F > P/B)
+  ##   both:      each alone exceeds production, or neither does but together they do
+  g[, EE_cause := fcase(!(is.finite(EE_calc) & EE_calc > lim$ee_max), NA_character_,
+                        EE_pred > 1 & EE_fish > 1, "both: predation alone and catch alone each exceed production",
+                        EE_fish > 1, sprintf("catch: catch alone is %.0f%% of production (F %.2g > P/B %.2g)", 100 * EE_fish, F, PB),
+                        EE_pred > 1, sprintf("predation: predation alone is %.0f%% of production", 100 * EE_pred),
+                        default = sprintf("both: together above production (predation %.0f%%, catch %.0f%% of it), mostly %s",
+                                          100 * EE_pred, 100 * EE_fish, fifelse(EE_pred >= EE_fish, "predation", "catch")))]
+  g[, what_to_check := fcase(is.na(EE_cause), NA_character_,
+                             grepl("^catch", EE_cause), "biomass too low or catch too high: compare F with P/B and the stock assessment F",
+                             grepl("^predation", EE_cause), paste0("biomass too low, or the predators' Q/B or diet share of this group too high",
+                                                                   fifelse(is.na(main_predators), "", paste0(" (", main_predators, ")"))),
+                             default = paste0("biomass first (it lowers both); then the catch and the predators",
+                                              fifelse(is.na(main_predators), "", paste0(" (", main_predators, ")"))))]
   g[, .(num, name, type, TL, B, PB, QB, PQ, EE_input = EE, U = U_used, landings, discards, catch, F, M2, EE = EE_calc, EE_pred, EE_fish,
-        RA, RB, diet_sum, cannibalism, main_predators, severity, flags)]
+        EE_cause, what_to_check, RA, RB, diet_sum, cannibalism, main_predators, severity, flags)]
 }
 
 ## --- PREBAL -------------------------------------------------------------------------

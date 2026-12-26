@@ -73,7 +73,7 @@ ui <- do.call(bslib::page_navbar, c(.nav_style, list(
     .card("Groups", step = "2", icon = "\U0001f9fe",
       .help("Sorted worst first. Red: EwE cannot balance the group as it is (EE above 1, catch above production, P/Q above 0.5, no respiration left, missing values, empty diet). ",
             "Yellow: unusual (P/Q outside 0.1-0.3, cannibalism above 5%). TL = trophic level from the diet; EE = (predation + catch) / production, ",
-            "EE_pred and EE_fish its two parts; RA = respiration / assimilation; RB = respiration / biomass. Limits: CHECK_LIMITS in DiagnosEwE/lib_ecopath_checks.R."),
+            "EE_pred and EE_fish its two parts; EE_cause why EE is above 1 (predation, catch or both), what_to_check where to look; RA = respiration / assimilation; RB = respiration / biomass. Limits: CHECK_LIMITS in DiagnosEwE/lib_ecopath_checks.R."),
       checkboxInput("flagged", "Only groups with a flag", TRUE),
       DT::DTOutput("groups"))),
   bslib::nav_panel(suite_tab("3", "PREBAL"), value = "3 PREBAL",
@@ -176,17 +176,19 @@ server <- function(input, output, session) {
       box(sum(ch$severity == "error"), "groups EwE cannot balance as they are", SEV_COL[["error"]]),
       box(sum(ch$severity == "warn"), "groups with unusual values", SEV_COL[["warn"]]),
       box(sprintf("%d of %d", sum(ch$EE > 1, na.rm = TRUE), sum(is.finite(ch$EE))),
-          sprintf("groups with EE above 1 (predation alone in %d, catch alone in %d)", sum(ch$EE_pred > 1, na.rm = TRUE), sum(ch$EE_fish > 1, na.rm = TRUE)), SEV_COL[["error"]]),
+          { cs <- sub(":.*", "", ch$EE_cause[!is.na(ch$EE_cause)])
+            sprintf("groups with EE above 1: %d from predation, %d from catch, %d from both (column EE_cause)", sum(cs == "predation"), sum(cs == "catch"), sum(cs == "both")) },
+          SEV_COL[["error"]]),
       box(sprintf("%.1f", rv$pb$span$orders_of_magnitude), paste0("orders of magnitude of biomass (expected 5-7): ", rv$pb$span$flag), "#7a3e0c"),
       .help("Next: 2 Groups for the flags of each group, 3 PREBAL for the trophic structure, 4 Balance for EE."))
   })
   output$groups <- DT::renderDT({
     ch <- rv$ch; req(ch); if (isTRUE(input$flagged)) ch <- ch[severity != "ok"]
     ch <- ch[order(match(severity, c("error", "warn", "ok")), -fifelse(is.finite(EE), EE, -1))]   # worst first
-    lead <- c("num", "name", "severity", "flags", "TL", "B", "PB", "QB", "PQ", "EE", "EE_pred", "EE_fish")
-    ch <- ch[, c(lead, setdiff(names(ch), lead)), with = FALSE]
+    lead <- c("num", "name", "severity", "EE", "EE_cause", "what_to_check", "EE_pred", "EE_fish", "flags", "TL", "B", "PB", "QB", "PQ")
+    ch <- ch[, c(intersect(lead, names(ch)), setdiff(names(ch), lead)), with = FALSE]
     num <- c("TL", "B", "PB", "QB", "PQ", "EE_input", "U", "landings", "discards", "catch", "F", "M2", "EE", "EE_pred", "EE_fish", "RA", "RB", "diet_sum", "cannibalism")
-    txt <- match(c("flags", "main_predators"), names(ch)) - 1L
+    txt <- match(intersect(c("flags", "main_predators", "EE_cause", "what_to_check"), names(ch)), names(ch)) - 1L
     DT::datatable(ch, rownames = FALSE, class = "compact hover", filter = "none",
                   options = list(pageLength = 25, scrollX = TRUE, autoWidth = FALSE, dom = "ftip",
                                  columnDefs = list(list(targets = txt, width = "320px", className = "dg-wrap"),

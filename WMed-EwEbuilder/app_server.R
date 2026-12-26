@@ -1814,18 +1814,19 @@ source(file.path(.git_dir, "DiagnosEwE", "lib_ecopath_checks.R"), local = TRUE)
 .ec_checks <- reactive({ run_state(); x <- ecopath_read_inputs(.wb_path); if (is.null(x)) return(NULL); ecopath_input_checks(x) })
 output$ec_summary <- renderUI({
   ch <- .ec_checks(); if (is.null(ch)) return(tags$div(class = "wm-help", "No workbook yet: run the pipeline first."))
-  tags$p(class = "mb-1", sprintf("%d FGs: %d with an error, %d with a warning. EE above 1 in %d of %d groups with B and P/B (predation alone in %d, catch alone in %d).",
+  cs <- if ("EE_cause" %in% names(ch)) sub(":.*", "", ch$EE_cause[!is.na(ch$EE_cause)]) else character()
+  tags$p(class = "mb-1", sprintf("%d FGs: %d with an error, %d with a warning. EE above 1 in %d of %d groups with B and P/B: %d from predation, %d from catch, %d from both (column EE_cause; what_to_check says where to look).",
     nrow(ch), sum(ch$severity == "error"), sum(ch$severity == "warn"), sum(ch$EE > 1, na.rm = TRUE), sum(is.finite(ch$EE)),
-    sum(ch$EE_pred > 1, na.rm = TRUE), sum(ch$EE_fish > 1, na.rm = TRUE)))
+    sum(cs == "predation"), sum(cs == "catch"), sum(cs == "both")))
 })
 output$ec_table <- DT::renderDT({
   ch <- .ec_checks(); req(ch)
   if (isTRUE(input$ec_flagged)) ch <- ch[severity != "ok"]
   ch <- ch[order(match(severity, c("error", "warn", "ok")), -EE)]          # errors first, largest EE first
   num <- c("TL", "B", "PB", "QB", "PQ", "EE_input", "U", "landings", "discards", "catch", "F", "M2", "EE", "EE_pred", "EE_fish", "RA", "RB", "diet_sum", "cannibalism")
-  lead <- c("num", "name", "severity", "flags", "TL", "B", "PB", "QB", "PQ", "EE", "EE_pred", "EE_fish")
+  lead <- c("num", "name", "severity", "EE", "EE_cause", "what_to_check", "EE_pred", "EE_fish", "flags", "TL", "B", "PB", "QB", "PQ")
   ch <- ch[, c(intersect(lead, names(ch)), setdiff(names(ch), lead)), with = FALSE]
-  txt <- match(intersect(c("flags", "main_predators"), names(ch)), names(ch)) - 1L
+  txt <- match(intersect(c("flags", "main_predators", "EE_cause", "what_to_check"), names(ch)), names(ch)) - 1L
   DT::datatable(ch, rownames = FALSE, class = "compact hover",
                 options = list(pageLength = 25, dom = '<"mb-1"f>t<"d-flex justify-content-between align-items-center mt-1"ip>',
                                columnDefs = list(list(targets = txt, width = "300px", className = "wm-wrap"),
