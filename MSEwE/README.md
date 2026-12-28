@@ -2,7 +2,7 @@
 
 <img src="../WMed-EwEbuilder/images/msewe_logo.png" alt="MSEwE" height="80">
 
-Part of the [EwE-toolkit](../README.md). Closed-loop management strategy evaluation (MSE) of EwE models.
+Part of the [EwE-toolkit](../README.md). User guide with screenshots and the concepts explained: [docs/guides/05_MSEwE_guide.pdf](../docs/guides/05_MSEwE_guide.pdf). Closed-loop management strategy evaluation (MSE) of EwE models.
 Start it from R with the repository folder as the working directory: `shiny::runApp("MSEwE")`, or from the suite home page.
 Functions: `MSEwE/lib_mse.R` (the loop, with Rpath) and `MSEwE/lib_mse_ewe.R` (EwE itself as the engine, through EwERunner).
 

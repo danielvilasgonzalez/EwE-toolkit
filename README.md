@@ -70,6 +70,7 @@ Step-by-step guides with screenshots, what to press and what you get, in [docs/g
 | [DietMiner](docs/guides/02_DietMiner_guide.pdf) | diet database, finding papers, documents, AI extraction and validation |
 | [EwERunner](docs/guides/03_EwERunner_guide.pdf) | Docker, model, scenarios, runs, results, comparing runs and batches |
 | [DiagnosEwE](docs/guides/04_DiagnosEwE_guide.pdf) | Ecopath checks before balancing, Ecosim fit, Ecospace maps and time series, report |
+| [MSEwE](docs/guides/05_MSEwE_guide.pdf) | concepts (closed loop, harvest rules, compliance, inertia), the tabs step by step, reading the governance grid, two engines |
 
 ## How to use it
 

@@ -183,7 +183,9 @@ mse_run <- function(model, scene, stock, rule, nyears = 25, burnin = 5, fleets =
   ## process variability: recruitment of stanza groups, else other mortality
   if (rec_sd > 0) {
     z <- exp(stats::rnorm(length(yrs), -rec_sd^2 / 2, rec_sd))
-    tgt <- if (!is.null(S$forcing$ForcedRecs) && any(stock %in% colnames(S$forcing$ForcedRecs))) "ForcedRecs" else "ForcedMort"
+    ## ForcedRecs lists every group but acts only on multi-stanza groups
+    stz <- if (isTRUE(model$params$stanzas$NStanzaGroups > 0)) stats::na.omit(as.character(model$params$stanzas$stindiv$Group)) else character(0)
+    tgt <- if (!is.null(S$forcing$ForcedRecs) && any(stock %in% stz)) "ForcedRecs" else "ForcedMort"
     for (sp in intersect(stock, colnames(S$forcing[[tgt]]))) for (i in seq_along(yrs)) {
       r <- which(gsub("\\..*", "", rownames(S$forcing[[tgt]])) == yrs[i]); S$forcing[[tgt]][r, sp] <- if (tgt == "ForcedMort") 1 / z[i] else z[i]
     }

@@ -260,16 +260,22 @@ server <- function(input, output, session) {
 
   ## results
   .runs <- reactive({ input$res_refresh; invalidateLater(15000); r <- list.dirs(RUNS_DIR, recursive = FALSE); r <- r[file.exists(file.path(r, "design.rds"))]; rev(sort(r)) })
-  observe({ r <- .runs(); updateSelectInput(session, "res_run", choices = stats::setNames(r, basename(r)), selected = isolate(input$res_run) %||% r[1]) })
+  observe({ r <- .runs(); updateSelectInput(session, "res_run", choices = stats::setNames(r, basename(r)), selected = { cur <- isolate(input$res_run); if (length(cur) && nzchar(cur) && cur %in% r) cur else r[1] }) })
   observeEvent(input$res_run, { req(nzchar(input$res_run)); rv$design <- readRDS(file.path(input$res_run, "design.rds")); D <- rv$design
     updateSelectInput(session, "res_om", choices = unique(D$perf$om)); updateSelectInput(session, "tr_rule", choices = unique(D$perf$rule))
     updateSelectInput(session, "tr_comp", choices = sort(unique(D$perf$compliance), decreasing = TRUE)); updateSelectInput(session, "tr_iner", choices = sort(unique(D$perf$inertia))) })
   output$res_refs <- renderTable({ D <- rv$design; req(D); D$refpoints[, .(`operating model` = om, B0 = signif(B0, 3), Fmsy = signif(Fmsy, 3))] })
   output$grid_plot <- renderPlot({ D <- rv$design; req(D, input$res_om); ms <- input$res_measure
-    d <- D$perf[om == input$res_om]; d[, value := get(ms)]
-    ggplot(d, aes(factor(inertia), factor(compliance), fill = value)) + geom_tile(colour = "white") +
-      geom_text(aes(label = signif(value, 2)), size = 3.2) + facet_wrap(~ rule) +
-      scale_fill_viridis_c(name = MEASURES[[ms]]) + labs(title = paste0(MEASURES[[ms]], ", operating model ", input$res_om), x = "Inertia", y = "Compliance") + wm_theme() })
+    d <- copy(D$perf[om == input$res_om]); d[, value := get(ms)]
+    d[, rule := factor(rule, intersect(names(D$settings$rules), unique(rule)))]          # rules in the order they were set
+    rng <- range(d$value)
+    ggplot(d, aes(factor(inertia), factor(compliance), fill = value)) + geom_tile(colour = "white", linewidth = 0.6) +
+      geom_label(aes(label = formatC(value, format = "fg", digits = 2)), size = 3.8, fill = grDevices::adjustcolor("white", 0.75),
+                 colour = "black", label.size = 0, label.padding = grid::unit(0.12, "lines")) + facet_wrap(~ rule) +   # readable on any colour scale
+      scale_fill_viridis_c(name = MEASURES[[ms]], limits = rng) +
+      guides(fill = guide_colourbar(barheight = grid::unit(12, "lines"), barwidth = grid::unit(0.9, "lines"))) +
+      labs(title = paste0(MEASURES[[ms]], ", operating model ", input$res_om), x = "Inertia (share of last year's decision kept)", y = "Compliance") +
+      wm_theme() + theme(legend.position = "right", panel.grid = element_blank()) })
   .cell <- reactive({ D <- rv$design; req(D, input$tr_rule, input$tr_comp, input$tr_iner, input$res_om)
     D$traj[om == input$res_om & rule == input$tr_rule & abs(compliance - as.numeric(input$tr_comp)) < 1e-9 & abs(inertia - as.numeric(input$tr_iner)) < 1e-9] })
   output$traj_plot <- renderPlot({ x <- .cell(); req(nrow(x)); D <- rv$design
