@@ -4004,10 +4004,18 @@ if (!exists("ECOPATH_B_FROM_EE", envir = .GlobalEnv, inherits = FALSE)) {
                          "Suprabenthos", "Other macro-benthos", "Benthic mollusc")
 }
 if (!exists("ECOPATH_B_EE_VALUE", envir = .GlobalEnv, inherits = FALSE)) ECOPATH_B_EE_VALUE <- 0.95
+## FGs with their own EE, B left for Ecopath: pelagic sharks are not sampled
+## by the bottom-trawl survey (B from a few tope only) and no biomass estimate
+## exists for the Mediterranean (Ricci et al. 2025, Ecol. Evol. 15:e72540,
+## also fixed EE). As top predators little eaten, EE is about F / Z;
+## 0.5 = F about M (ASSUMPTION). Ecopath then estimates B from the catch
+## (Sea Around Us top-up in 02) and the little predation on them.
+if (!exists("ECOPATH_B_EE_BY_FG", envir = .GlobalEnv, inherits = FALSE)) ECOPATH_B_EE_BY_FG <- c("Pelagic sharks" = 0.5)
+ECOPATH_B_FROM_EE <- union(ECOPATH_B_FROM_EE, names(ECOPATH_B_EE_BY_FG))
 export_ecopath_ecosim_excel(
   no_zero_fill_fg = ecosim_no_zero_fill,
   estimate_b_from_ee = ECOPATH_B_FROM_EE,
-  ee_value = ECOPATH_B_EE_VALUE,
+  ee_value = c(ECOPATH_B_EE_VALUE, ECOPATH_B_EE_BY_FG),   # default, then per-FG EE
   spike_filter = ECOSIM_SPIKE_FILTER,
   drop_ts_outliers = ECOSIM_DROP_OUTLIERS,
   literature_trend = literature_trend_years,

@@ -4946,9 +4946,12 @@ export_ecopath_ecosim_excel <- function(fg_index_regional, species_density_regio
   ecopath_sheet[, EE_input := NA_real_]
   ee_hit <- ecopath_sheet$FG_name %in% estimate_b_from_ee
   if (any(ee_hit)) {
-    ecopath_sheet[ee_hit, `:=`(Biomass = NA_real_, EE_input = ee_value)]
-    message("[Ecopath_B] B left for Ecopath to estimate (EE_input = ", ee_value, ") for: ",
-            paste(ecopath_sheet[ee_hit, FG_name], collapse = ", "), ".")
+    ## ee_value: one EE for all, or c(default, "FG name" = EE, ...) for an EE per FG
+    .ee_default <- if (is.null(names(ee_value))) ee_value[1] else { u <- ee_value[!nzchar(names(ee_value))]; if (length(u)) u[1] else 0.95 }
+    .ee_of <- function(nm) { v <- if (!is.null(names(ee_value))) ee_value[match(nm, names(ee_value))] else NA_real_; fifelse(is.na(v), .ee_default, unname(v)) }
+    ecopath_sheet[ee_hit, `:=`(Biomass = NA_real_, EE_input = .ee_of(FG_name))]
+    message("[Ecopath_B] B left for Ecopath to estimate (EE_input given) for: ",
+            paste(ecopath_sheet[ee_hit, paste0(FG_name, " (EE ", EE_input, ")")], collapse = ", "), ".")
   }
   ecopath_detail[, B_estimated_by_Ecopath := FG_name %in% estimate_b_from_ee]
   write_native_sheet_csv(ecopath_detail, "biomass_by_fg_ecopath_detail", out_dir)

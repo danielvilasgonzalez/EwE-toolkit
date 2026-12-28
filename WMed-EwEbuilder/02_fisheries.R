@@ -1418,6 +1418,142 @@ if (nrow(top_unresolved) > 0) {
 
 species_to_fg <- unique(resolved_final[status == "resolved", .(Species, FG_num, FG_name, Split_weight, match_method)])  # final species->FG lookup, resolved rows only - Split_weight is 1 for every normal (single-FG) match and a real fraction (<1, summing to 1 per Species) for a taxonomy-rank-split aggregate/NEI name. match_method is carried through so a downstream step can isolate exactly how much FG x Year catch came from the nei_keyword_* fallback (needed for the F<=1 cap on that fallback, see the F step further down).
 
+## --- Catch rules applied to the species -> FG table ----------------------
+## (1) Non-commercial FGs. Landings are commercial catch: a FG whose name
+##     matches NONCOMMERCIAL_FG_REGEX ("No commercial ...", "Non-commercial
+##     ...", plankton, suprabenthos, detritus) gets no landings.
+##     - NEI and higher-taxon names (split over several FGs) leave these FGs
+##       out; the split is renormalised over the remaining candidates.
+##     - A named species matched to such a FG is a landed, so commercial,
+##       species in the wrong FG: its landings are not used
+##       (NONCOMMERCIAL_LANDINGS = "drop"; "keep" keeps them) and it is
+##       listed in noncommercial_fg_landings_REVIEW.csv, to move it to a
+##       commercial FG in the FG file.
+##     Discards of these FGs are not affected.
+## (2) NEI names whose taxon fits only some of the candidate FGs
+##     (NEI_FG_RESTRICT: catch name -> FG names allowed): e.g. crabs only to
+##     the FG holding commercial crabs, natant (swimming) decapods not to
+##     Norway lobster or spiny lobster, coastal common shrimp not to the
+##     deep-sea shrimps. Weights renormalised over the allowed FGs.
+## (3) FGs whose catch GFCM misses (CATCH_TOPUP_FROM_SAU, default pelagic
+##     sharks: bycatch largely unreported): per country and year, the Sea
+##     Around Us UNREPORTED catch of the FG's taxa is added to the GFCM
+##     (reported) catch. SAU_TOPUP_MODE = "unreported" (default); "exceed"
+##     adds SAU reported + unreported where it exceeds GFCM (top-up = SAU -
+##     GFCM) - not the default: SAU's reported Spanish blue shark longline
+##     catch in the Mediterranean EEZ (16 kt in 2015 vs 665 t in ICCAT for the
+##     whole Mediterranean) looks like Atlantic catch allocated there.
+##     Years without SAU data keep GFCM only. Review: catch_topup_from_sau_REVIEW.csv.
+if (!exists("NONCOMMERCIAL_FG_REGEX")) NONCOMMERCIAL_FG_REGEX <- "^(no|non)[- ]?commercial|zooplankton|phytoplankton|suprabenthos|detritus|^discards$"
+if (!exists("NONCOMMERCIAL_LANDINGS")) NONCOMMERCIAL_LANDINGS <- "drop"
+if (!exists("NEI_FG_RESTRICT")) NEI_FG_RESTRICT <- list(
+  "Marine crabs NEI"       = c("Other commercial decapods"),
+  "Common shrimp"          = c("Other commercial decapods"),
+  "Natantian decapods NEI" = c("Deep-water rose shrimp", "Blue and red shrimp", "Giant red shrimp", "Caramote prawn", "Other commercial decapods"),
+  "Marine crustaceans NEI" = c("Deep-water rose shrimp", "Blue and red shrimp", "Giant red shrimp", "Caramote prawn", "Norway lobster",
+                               "European lobster", "Other commercial decapods"))
+if (!exists("CATCH_TOPUP_FROM_SAU")) CATCH_TOPUP_FROM_SAU <- list("Pelagic sharks" = c("Lamnidae", "Alopiidae", "Carcharhinidae"))
+if (!exists("SAU_TOPUP_MODE")) SAU_TOPUP_MODE <- "unreported"
+## Sea Around Us EEZs that reach outside the model area: share of their catch
+## kept (ASSUMPTION, rough share of the EEZ inside the model GSAs; set your own).
+## Mainland Italy and Sicily also face the Adriatic and Ionian (GSAs 16-19),
+## mainland Spain includes the Gulf of Cadiz (Atlantic).
+if (!exists("SAU_EEZ_SHARE_IN_MODEL")) SAU_EEZ_SHARE_IN_MODEL <- c("Italy (mainland)" = 0.5, "Sicily (Italy)" = 0.3,
+                                                                   "Spain (mainland, Med and Gulf of Cadiz)" = 0.9)
+
+.catch_by_sp <- if (nrow(ts_data$species_ts)) ts_data$species_ts[, .(Catch_t = sum(Catch, na.rm = TRUE)), by = Species] else data.table(Species = character(), Catch_t = numeric())
+.is_taxon <- function(sp, mm) grepl("taxonomy_|nei_keyword|genus|split", mm) | grepl("\\bnei\\b|\\bspp\\b", sp, ignore.case = TRUE)
+.nc_fg <- grepl(NONCOMMERCIAL_FG_REGEX, species_to_fg$FG_name, ignore.case = TRUE, perl = TRUE)
+.tax <- .is_taxon(species_to_fg$Species, species_to_fg$match_method)
+.nc_log <- rbind(
+  species_to_fg[.nc_fg & .tax, .(Species, FG_num, FG_name, Split_weight, match_method,
+                                 action = "NEI / higher taxon: this FG left out of the split")],
+  species_to_fg[.nc_fg & !.tax, .(Species, FG_num, FG_name, Split_weight, match_method,
+                                  action = if (identical(NONCOMMERCIAL_LANDINGS, "keep")) "named species landed into a non-commercial FG: kept (NONCOMMERCIAL_LANDINGS = keep)"
+                                           else "named species landed into a non-commercial FG: landings not used - move it to a commercial FG in the FG file")])
+species_to_fg <- species_to_fg[!(.nc_fg & .tax) & !(.nc_fg & !.tax & !identical(NONCOMMERCIAL_LANDINGS, "keep"))]
+## (2) taxon-specific NEI restrictions
+.fg_num_of <- unique(rbind(species_to_fg[, .(FG_name, FG_num)], fg_lookup[, .(FG_name, FG_num)]))[!duplicated(FG_name)]
+for (.sp in intersect(names(NEI_FG_RESTRICT), unique(c(species_to_fg$Species, .catch_by_sp$Species)))) {
+  .ok <- NEI_FG_RESTRICT[[.sp]]
+  .cur <- species_to_fg[Species == .sp]
+  .keep <- .cur[FG_name %in% .ok]
+  if (!nrow(.keep)) .keep <- .fg_num_of[FG_name %in% .ok, .(Species = .sp, FG_num, FG_name, Split_weight = 1, match_method = "NEI_FG_RESTRICT")]
+  if (!nrow(.keep)) next
+  .nc_log <- rbind(.nc_log, .cur[!FG_name %in% .ok, .(Species, FG_num, FG_name, Split_weight, match_method,
+                                                      action = "NEI_FG_RESTRICT: taxon does not fit this FG - left out of the split")])
+  species_to_fg <- rbind(species_to_fg[Species != .sp], .keep)
+}
+## renormalise every split, drop names with no FG left
+species_to_fg[, Split_weight := Split_weight / sum(Split_weight), by = Species]
+species_to_fg <- species_to_fg[is.finite(Split_weight) & Split_weight > 0]
+## the regional split (.regionalize_split) uses the same candidate FGs
+if (exists(".split_members") && nrow(.split_members)) {
+  .split_members <- merge(.split_members, unique(species_to_fg[, .(Species, FG_num)]), by = c("Species", "FG_num"))
+  ## a name whose allowed FGs have no survey members there keeps the model-wide weights
+  .split_members <- .split_members[Species %in% species_to_fg[, .N, by = Species][N > 1, Species]]
+}
+if (nrow(.nc_log)) {
+  .nc_log <- merge(.nc_log, .catch_by_sp, by = "Species", all.x = TRUE)
+  .nc_log[, catch_t_lost_or_moved := round(Catch_t * Split_weight, 1)]
+  fwrite(.nc_log[order(action, -catch_t_lost_or_moved)], file.path(csv_out_dir, "noncommercial_fg_landings_REVIEW.csv"))
+  message("\n[Catch rules] Non-commercial FGs get no landings, and crustacean NEI only reach the FGs their taxon fits: ",
+          nrow(.nc_log), " species x FG link(s) removed (", round(sum(.nc_log$catch_t_lost_or_moved, na.rm = TRUE)),
+          " t over all years, catch weighted by the old split). Named species landed into a non-commercial FG: ",
+          paste(unique(.nc_log[grepl("^named", action), paste0(Species, " -> ", FG_name)]), collapse = "; "),
+          ". -> noncommercial_fg_landings_REVIEW.csv")
+}
+
+## (3) Sea Around Us top-up for the FGs GFCM misses
+.sau_topup_log <- data.table()
+if (length(CATCH_TOPUP_FROM_SAU) && nrow(ts_data$country_species_ts)) tryCatch({
+  .sf <- if (dir.exists(SAU_DIR)) list.files(SAU_DIR, pattern = "\\.csv$", full.names = TRUE, ignore.case = TRUE) else character(0)
+  .sau <- if (length(.sf)) rbindlist(lapply(.sf, fread), use.names = TRUE, fill = TRUE) else if (file.exists(SAU_RAW_CSV)) fread(SAU_RAW_CSV) else NULL
+  if (is.null(.sau) || !all(c("scientific_name", "tonnes", "year", "country") %in% names(.sau))) stop("no Sea Around Us extract with scientific_name, tonnes, year, country")
+  if (!"area_name" %in% names(.sau)) .sau[, area_name := NA_character_]
+  if (identical(SAU_TOPUP_MODE, "unreported")) {
+    if (!"reporting_status" %in% names(.sau)) stop("SAU extract has no reporting_status column (needed for SAU_TOPUP_MODE = 'unreported')")
+    .sau <- .sau[tolower(reporting_status) == "unreported"]
+  }
+  .sau <- .sau[, .(Country = as.character(country), Year = suppressWarnings(as.integer(year)), sci = trimws(scientific_name),
+                   area_name = as.character(area_name), t = suppressWarnings(as.numeric(tonnes)))][is.finite(t) & !is.na(Year) & Country %in% TARGET_COUNTRIES]
+  .sau[area_name %in% names(SAU_EEZ_SHARE_IN_MODEL), t := t * SAU_EEZ_SHARE_IN_MODEL[area_name]]   # EEZ part inside the model area
+  .div_of <- function(cty) vapply(cty, function(ct) {
+    g <- as.integer(names(GSA_COASTAL_STATE)[vapply(GSA_COASTAL_STATE, identical, logical(1), ct)])
+    g <- intersect(g, as.integer(FILTER_AREAS)); if (!length(g)) return(NA_character_)
+    c("Balearic", "Gulf of Lion", "Sardinia")[findInterval(min(g), c(1, 7, 8))]
+  }, "")
+  for (.fgn in names(CATCH_TOPUP_FROM_SAU)) {
+    .sp_fg <- fg_lookup[FG_name == .fgn, unique(ScientificName)]
+    if (!length(.sp_fg)) { message("[SAU top-up] FG '", .fgn, "' not in the FG file - skipped."); next }
+    .taxa <- unique(c(.sp_fg, sub(" .*", "", .sp_fg), CATCH_TOPUP_FROM_SAU[[.fgn]]))
+    .s <- .sau[sci %in% .taxa, .(SAU_t = sum(t)), by = .(Country, Year)]
+    if (!nrow(.s)) next
+    ## catch GFCM already puts in this FG, by country and year
+    .m <- species_to_fg[FG_name == .fgn, .(Species, Split_weight)]
+    .g <- merge(ts_data$country_species_ts[Country %in% TARGET_COUNTRIES], .m, by = "Species")[, .(GFCM_t = sum(Catch * Split_weight, na.rm = TRUE)), by = .(Country, Year)]
+    .s <- merge(.s, .g, by = c("Country", "Year"), all.x = TRUE)[is.na(GFCM_t), GFCM_t := 0]
+    .s[, topup_t := if (identical(SAU_TOPUP_MODE, "unreported")) SAU_t else pmax(0, SAU_t - GFCM_t)]
+    .nm <- paste0(.fgn, " (Sea Around Us reconstruction)")
+    .add <- .s[topup_t > 0, .(Year, Country, Species = .nm, Division = .div_of(Country), Catch = topup_t)]
+    .add <- .add[!is.na(Division)]
+    if (!nrow(.add)) next
+    ts_data$country_species_ts <- rbind(ts_data$country_species_ts, .add, fill = TRUE)
+    species_to_fg <- rbind(species_to_fg[Species != .nm],
+                           .fg_num_of[FG_name == .fgn, .(Species = .nm, FG_num, FG_name, Split_weight = 1, match_method = "Sea Around Us top-up")])
+    .sau_topup_log <- rbind(.sau_topup_log, .s[, FG_name := .fgn])
+  }
+  if (nrow(.sau_topup_log)) {
+    ts_data$species_ts <- ts_data$country_species_ts[Country %in% TARGET_COUNTRIES, .(Catch = sum(Catch, na.rm = TRUE)), by = .(Year, Species, Division)]
+    fwrite(.sau_topup_log[order(FG_name, Country, Year)], file.path(csv_out_dir, "catch_topup_from_sau_REVIEW.csv"))
+    .yr <- .sau_topup_log[Year %in% YEAR_ECOPATH, .(SAU = sum(SAU_t), GFCM = sum(GFCM_t), added = sum(topup_t)), by = FG_name]
+    message("\n[SAU top-up] Catch added from Sea Around Us (", if (identical(SAU_TOPUP_MODE, "unreported")) "unreported catch, added to GFCM" else "reported + unreported, where above GFCM",
+            "), Ecopath years (t, all countries): ",
+            paste(sprintf("%s: GFCM %.0f, SAU %.0f, added %.0f", .yr$FG_name, .yr$GFCM, .yr$SAU, .yr$added), collapse = "; "),
+            ". -> catch_topup_from_sau_REVIEW.csv")
+  }
+}, error = function(e) message("[SAU top-up] not applied - ", conditionMessage(e)))
+
 # Bridge GFCM's raw common/reported name through fao_species's exact
 # Name_En -> Scientific_Name lookup, same pattern used for STECF FDI below, so the
 # crosswalk's ScientificName column is populated for auditing instead of hardcoded
