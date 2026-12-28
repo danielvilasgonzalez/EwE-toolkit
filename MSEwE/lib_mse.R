@@ -34,6 +34,9 @@
 ##   mse_run(...)                   one closed-loop replicate
 ##   mse_grid(...)                  rules x compliance x inertia x replicates
 ##   mse_performance(res, ...)      performance measures per scenario
+##   mse_design(...)                the whole design; engine "rpath" or
+##                                  "ewe" (EwE through EwERunner, restarted
+##                                  each year: MSEwE/lib_mse_ewe.R)
 ## =================================================================
 
 mse_require_rpath <- function() {
@@ -148,14 +151,17 @@ mse_base_F <- function(model, stock) {
 ## at its upper end, and is refined around the maximum.
 mse_reference_points <- function(model, scene, stock, fleets = mse_stock_fleets(model, stock),
                                  m_grid = seq(0, 3, by = 0.25), years = 60) {
-  .eq <- function(ms) data.table::rbindlist(lapply(ms, function(m) as.list(c(m = m, .mse_equilibrium(model, scene, stock, fleets, m, years)))))
+  .mse_refpoints_from(function(m) .mse_equilibrium(model, scene, stock, fleets, m, years), m_grid, model, stock, fleets)
+}
+## grid search of reference points, shared by both engines: eq1(m) returns
+## c(B, C) at equilibrium for effort multiplier m on the stock's fleets
+.mse_refpoints_from <- function(eq1, m_grid, model, stock, fleets) {
+  .eq <- function(ms) data.table::rbindlist(lapply(ms, function(m) as.list(c(m = m, eq1(m)))))
   eq <- .eq(m_grid)
   while (eq[which.max(C), m] >= max(eq$m) && max(eq$m) < 20) eq <- rbind(eq, .eq(max(eq$m) * c(1.5, 2)))
   mb <- eq[which.max(C), m]; step <- min(diff(sort(unique(eq$m))))
   eq <- unique(rbind(eq, .eq(setdiff(round(mb + step * c(-0.5, 0.5), 4), eq$m))), by = "m")[order(m)]
-  B0 <- eq[m == 0, B]
-  Fb <- mse_base_F(model, stock)
-  best <- eq[which.max(C)]
+  B0 <- eq[m == 0, B]; Fb <- mse_base_F(model, stock); best <- eq[which.max(C)]
   list(table = eq[, `:=`(F = m * Fb, B_rel = B / B0)][], B0 = B0, MSY = best$C, m_msy = best$m, Fmsy = best$m * Fb,
        Bmsy = best$B, F_base = Fb, fleets = fleets)
 }
@@ -183,34 +189,46 @@ mse_run <- function(model, scene, stock, rule, nyears = 25, burnin = 5, fleets =
     }
   }
   run <- Rpath::rsim.run(S, method = "AB", years = yrs[seq_len(burnin)])
-  s2 <- log(1 + cv^2); e <- 0; m_allow <- 1; m_open <- 1
+  st <- .mse_state(cv)
+  eff <- matrix(1, burnin + nyears, length(fleets), dimnames = list(NULL, fleets))
   rec <- vector("list", nyears)
   for (t in seq_len(nyears)) {
     y <- yrs[burnin + t]
     B_true <- sum(utils::tail(run$annual_Biomass, 1)[, stock])
-    e <- if (cv > 0) rho * e + sqrt(1 - rho^2) * stats::rnorm(1, -s2 / 2, sqrt(s2)) else 0
-    B_est <- B_true * exp(e)
-    F_rule <- switch(rule$type,
-      status_quo = Fb,
-      ftarget = rule$Ftarget * min(1, B_est / rule$Btrigger),
-      closure = { h <- if (B_est <= rule$Bclose) 0 else min(rule$hmax, (B_est - rule$Bclose) / B_est); -log(1 - h) },
-      path = Fb * rule$m[min(t, length(rule$m))],
-      stop("Unknown rule type: ", rule$type))
-    m_rule <- if (Fb > 0) F_rule / Fb else 0
-    m_allow <- inertia * m_allow + (1 - inertia) * m_rule
-    if (m_allow > 0) m_open <- m_allow
-    m_act <- stats::setNames(if (m_allow > 0) pmin(m_max, m_allow / comp) else (1 - comp) * m_open, fleets)
-    for (fl in fleets) S <- Rpath::adjust.fishing(S, "ForcedEffort", group = fl, sim.year = y, value = m_act[[fl]])
+    st <- .mse_decide(st, t, B_true, rule, Fb, cv, rho, inertia, comp, m_max)
+    eff[burnin + t, ] <- st$m_act
+    for (fl in fleets) S <- Rpath::adjust.fishing(S, "ForcedEffort", group = fl, sim.year = y, value = st$m_act[[fl]])
     run <- suppressWarnings(Rpath::rsim.step(S, run, method = "AB", year.end = y))   # Rpath 1.2.0 warns on out_SSB, not used here
     last <- utils::tail(run$annual_Catch, 1)
-    rec[[t]] <- data.table::data.table(year = t, B_true = B_true, B_est = B_est, F_rule = F_rule, m_rule = m_rule, m_allowed = m_allow,
-                                       m_actual = mean(m_act), catch = sum(last[, stock]),
-                                       B_end = sum(utils::tail(run$annual_Biomass, 1)[, stock]))
+    rec[[t]] <- cbind(st$row, data.table::data.table(catch = sum(last[, stock]), B_end = sum(utils::tail(run$annual_Biomass, 1)[, stock])))
   }
   out <- data.table::rbindlist(rec)
   attr(out, "biomass") <- run$annual_Biomass[burnin + seq_len(nyears), , drop = FALSE]
   attr(out, "catch") <- run$annual_Catch[burnin + seq_len(nyears), , drop = FALSE]
+  attr(out, "effort") <- eff          # effort multiplier by year (burn-in included) of the stock's fleets
   out
+}
+
+## the yearly decision, the same for every engine: assessment error,
+## rule, inertia, compliance. st carries e (assessment error), m_allow and
+## m_open (last open allowed effort) from year to year.
+.mse_state <- function(cv) list(s2 = log(1 + cv^2), e = 0, m_allow = 1, m_open = 1)
+.mse_decide <- function(st, t, B_true, rule, Fb, cv, rho, inertia, comp, m_max) {
+  st$e <- if (cv > 0) rho * st$e + sqrt(1 - rho^2) * stats::rnorm(1, -st$s2 / 2, sqrt(st$s2)) else 0
+  B_est <- B_true * exp(st$e)
+  F_rule <- switch(rule$type,
+    status_quo = Fb,
+    ftarget = rule$Ftarget * min(1, B_est / rule$Btrigger),
+    closure = { h <- if (B_est <= rule$Bclose) 0 else min(rule$hmax, (B_est - rule$Bclose) / B_est); -log(1 - h) },
+    path = Fb * rule$m[min(t, length(rule$m))],
+    stop("Unknown rule type: ", rule$type))
+  m_rule <- if (Fb > 0) F_rule / Fb else 0
+  st$m_allow <- inertia * st$m_allow + (1 - inertia) * m_rule
+  if (st$m_allow > 0) st$m_open <- st$m_allow
+  st$m_act <- stats::setNames(if (st$m_allow > 0) pmin(m_max, st$m_allow / comp) else (1 - comp) * st$m_open, names(comp))
+  st$row <- data.table::data.table(year = t, B_true = B_true, B_est = B_est, F_rule = F_rule, m_rule = m_rule, m_allowed = st$m_allow,
+                                   m_actual = mean(st$m_act))
+  st
 }
 
 ## performance of a set of replicates (data.table with columns rep + mse_run's)
@@ -227,14 +245,15 @@ mse_performance <- function(res, B0, Blim = 0.2 * B0) {
 ## compliance than the others), capped at 1.
 mse_grid <- function(model, scene, stock, rule, compliance = c(1, 0.9, 0.8, 0.7, 0.6), inertia = c(0, 0.2, 0.4, 0.6, 0.8),
                      nrep = 100, B0, Blim = 0.2 * B0, cores = 1, keep_traj = FALSE, seed0 = 0, compliance_by_fleet = NULL,
-                     fleets = mse_stock_fleets(model, stock), ...) {
+                     fleets = mse_stock_fleets(model, stock), engine = "rpath", ...) {
   cells <- data.table::CJ(compliance = compliance, inertia = inertia)
+  run_one <- if (identical(engine, "ewe")) mse_run_ewe else mse_run
   one <- function(i) {
     cc <- cells[i]
     comp <- stats::setNames(rep(cc$compliance, length(fleets)), fleets)
     if (length(compliance_by_fleet)) { k <- intersect(names(compliance_by_fleet), fleets); comp[k] <- pmin(1, comp[k] * compliance_by_fleet[k]) }
     r <- data.table::rbindlist(lapply(seq_len(nrep), function(k)
-      mse_run(model, scene, stock, rule, fleets = fleets, compliance = comp, inertia = cc$inertia, seed = seed0 + 1000 * i + k, ...)[, rep := k]))
+      run_one(model, scene, stock, rule, fleets = fleets, compliance = comp, inertia = cc$inertia, seed = seed0 + 1000 * i + k, ...)[, rep := k]))
     list(perf = cbind(cc, mse_performance(r, B0, Blim)), traj = if (keep_traj) cbind(cc, r) else NULL)
   }
   idx <- seq_len(nrow(cells))
@@ -260,25 +279,39 @@ mse_grid <- function(model, scene, stock, rule, compliance = c(1, 0.9, 0.8, 0.7,
 ##   om: named list of operating-model settings, e.g.
 ##       list(base = list(vul_scale = 1), bottom_up = list(vul_scale = 0.5))
 ##   rules: named list of rules (relative, see above)
+##   engine: "rpath" (fast) or "ewe": EwE itself through EwERunner (Docker),
+##           restarted each simulated year (MSEwE/lib_mse_ewe.R); one
+##           operating model with the model's own vulnerabilities, no
+##           recruitment variability; runs_dir = folder for the EwE runs
 ## Writes progress to progress_file (one line per finished block) and returns
 ## list(perf, traj, refpoints, settings).
 mse_design <- function(model, stock, rules, om = list(base = list(vul_scale = 1)), compliance = c(1, 0.9, 0.8, 0.7, 0.6),
                        inertia = c(0, 0.2, 0.4, 0.6, 0.8), nrep = 100, nyears = 25, burnin = 5, cv = 0.3, rho = 0.5,
                        rec_sd = 0.3, Blim_rel = 0.2, fleets = mse_stock_fleets(model, stock), compliance_by_fleet = NULL,
-                       cores = 1, keep_traj = TRUE, progress_file = NULL) {
+                       cores = 1, keep_traj = TRUE, progress_file = NULL, engine = c("rpath", "ewe"), runs_dir = NULL) {
+  engine <- match.arg(engine)
   say <- function(...) { msg <- paste0(format(Sys.time(), "%H:%M:%S"), " ", ...); message(msg); if (!is.null(progress_file)) cat(msg, "\n", file = progress_file, append = TRUE) }
+  if (engine == "ewe") {
+    if (!exists("mse_run_ewe", mode = "function")) stop("The EwE engine needs MSEwE/lib_mse_ewe.R (source it after lib_mse.R).")
+    if (is.null(runs_dir)) stop("The EwE engine needs runs_dir, a folder for the EwE runs.")
+    vs <- vapply(om, function(o) o$vul_scale %||% 1, 1)
+    if (any(abs(vs - 1) > 1e-9)) stop("The EwE engine runs the model's own vulnerabilities: use one operating model with vulnerabilities x 1.")
+    if (rec_sd > 0) { say("EwE engine: recruitment variability is not added (EwE runs as saved); replicates differ in assessment error only."); rec_sd <- 0 }
+  }
   perf <- list(); traj <- list(); refs <- list(); b <- 0
   for (o in names(om)) {
     sc <- mse_scenario(model, years = seq_len(max(burnin + nyears, 60)), vul_scale = om[[o]]$vul_scale %||% 1)
-    rp <- mse_reference_points(model, sc, stock, fleets = fleets)
+    rp <- if (engine == "ewe") mse_reference_points_ewe(model, stock, fleets = fleets, runs_dir = runs_dir, say = say)
+          else mse_reference_points(model, sc, stock, fleets = fleets)
     refs[[o]] <- data.table::data.table(om = o, B0 = rp$B0, Fmsy = rp$Fmsy, m_msy = rp$m_msy, Bmsy = rp$Bmsy, MSY = rp$MSY, F_base = rp$F_base)
     say("operating model ", o, ": B0 ", signif(rp$B0, 3), ", Fmsy ", signif(rp$Fmsy, 3), " (", signif(rp$m_msy, 2), " x the Ecopath F)")
     for (r in names(rules)) {
       b <- b + 1
-      g <- mse_grid(model, sc, stock, .mse_abs_rule(rules[[r]], rp), compliance = compliance, inertia = inertia, nrep = nrep,
+      g <- do.call(mse_grid, c(list(model, sc, stock, .mse_abs_rule(rules[[r]], rp), compliance = compliance, inertia = inertia, nrep = nrep,
                     B0 = rp$B0, Blim = Blim_rel * rp$B0, cores = cores, keep_traj = keep_traj, seed0 = 1e6 * b,
-                    compliance_by_fleet = compliance_by_fleet, fleets = fleets, nyears = nyears, burnin = burnin, cv = cv, rho = rho, rec_sd = rec_sd)
-      if (keep_traj) { perf[[length(perf) + 1]] <- cbind(om = o, rule = r, g$perf); traj[[length(traj) + 1]] <- cbind(om = o, rule = r, g$traj[, B_rel := B_true / rp$B0]) }
+                    compliance_by_fleet = compliance_by_fleet, fleets = fleets, nyears = nyears, burnin = burnin, cv = cv, rho = rho, rec_sd = rec_sd,
+                    engine = engine), if (engine == "ewe") list(runs_dir = runs_dir)))
+      if (keep_traj) { perf[[length(perf) + 1]] <- cbind(om = o, rule = r, g$perf); traj[[length(traj) + 1]] <- cbind(om = o, rule = r, g$traj)[, B_rel := B_true / rp$B0] }
       else perf[[length(perf) + 1]] <- cbind(om = o, rule = r, g)
       say("done: ", o, " x ", r, " (", nrow(data.table::CJ(compliance, inertia)), " governance cells x ", nrep, " replicates)")
     }
@@ -287,7 +320,7 @@ mse_design <- function(model, stock, rules, om = list(base = list(vul_scale = 1)
        refpoints = data.table::rbindlist(refs),
        settings = list(stock = stock, fleets = fleets, rules = rules, om = om, compliance = compliance, inertia = inertia, nrep = nrep,
                        nyears = nyears, burnin = burnin, cv = cv, rho = rho, rec_sd = rec_sd, Blim_rel = Blim_rel,
-                       compliance_by_fleet = compliance_by_fleet, model = model$file, made = Sys.time()))
+                       compliance_by_fleet = compliance_by_fleet, model = model$file, engine = engine, made = Sys.time()))
 }
 
 ## median effort multiplier per year of one design cell, for Ecospace runs in
