@@ -28,6 +28,10 @@ Ecosim (time) and Ecospace (space and time) runs under different parameter confi
 
 Diagnostics of Ecopath, Ecosim and Ecospace models: Ecopath before balancing (flags for each group, PREBAL checks across trophic levels, ecotrophic efficiency and what drives it), the fit of Ecosim runs to the time series (skill, hold-out years, AIC) and of Ecospace runs to observed distributions, and a report. [Read more: DiagnosEwE README](DiagnosEwE/README.md)
 
+<a href="MSEwE/README.md"><img src="WMed-EwEbuilder/images/msewe_logo.png" alt="MSEwE" width="420"></a>
+
+Management strategy evaluation of EwE models in a closed loop: each year the stock is assessed with error, a harvest rule sets fishing, governance (compliance and inertia, as in Armitage et al. 2019) turns it into the fishing that happens, and the model runs one more year in Rpath. Operating models x rules x governance grid x replicates, with performance measures and trajectories; chosen cases go to Ecospace in EwERunner. [Read more: MSEwE README](MSEwE/README.md)
+
 ## How they connect
 
 WMed-EwEbuilder writes the inputs (workbook, EwE import files, driver maps, response functions) to the output folder. EwERunner runs Ecosim and Ecospace with those driver maps and response functions. DietMiner adds diet records to the diet database that WMed-EwEbuilder reads for the diet matrix. DiagnosEwE checks the Ecopath model that WMed-EwEbuilder writes (or any EwE model exported to CSV) before balancing.
@@ -42,6 +46,7 @@ WMed-EwEbuilder/        the input builder: pipeline steps 01-07, the interactive
 DietMiner/              diet mining app (app.R, lib_dietminer.R, example/)
 EwERunner/         Ecospace simulation app (app.R)
 DiagnosEwE/             diagnostics of EwE models (Ecopath first)
+MSEwE/                  closed-loop management strategy evaluation (Rpath)
 shared/                 suite_style.R (the look shared by the apps) and home/ (the suite home that start.R opens)
 start.R                 starts the suite home: source("start.R")
 tests/testthat/         automated tests of the apps and shared functions: testthat::test_dir("tests/testthat")

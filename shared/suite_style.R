@@ -8,6 +8,7 @@
 ## step number and icon, a navigation bar in the app's colour, rounded
 ## buttons and inputs. Each app has its own colour ramp:
 ##   WMed-EwEbuilder  blue    DietMiner  teal    EwERunner  indigo
+##   DiagnosEwE  amber    MSEwE  green
 ## The logos and icons are in WMed-EwEbuilder/images/ (<app>_logo.png, <app>_icon.png).
 ##
 ##   suite_page_parts(app, repo)  favicon, styles and the logo bar
@@ -22,8 +23,9 @@ SUITE_PALETTE <- list(
   wmed_ewebuilder = c(dark = "#0b4f6c", mid = "#1b7f9e", light = "#5aa0d8", pale = "#cfe6f7"),
   dietminer       = c(dark = "#0b5d55", mid = "#178a7b", light = "#3fb3a0", pale = "#d4efe8"),
   ewerunner  = c(dark = "#283a8c", mid = "#3f56b5", light = "#6f86d6", pale = "#dde3f7"),
-  diagnosewe        = c(dark = "#7a3e0c", mid = "#b45f13", light = "#e39a45", pale = "#fbe7cf"))
-SUITE_APPS <- c(wmed_ewebuilder = "WMed-EwEbuilder", dietminer = "DietMiner", ewerunner = "EwERunner", diagnosewe = "DiagnosEwE")
+  diagnosewe        = c(dark = "#7a3e0c", mid = "#b45f13", light = "#e39a45", pale = "#fbe7cf"),
+  msewe             = c(dark = "#2e6b1f", mid = "#4a9a2f", light = "#86c35a", pale = "#e3f2d6"))
+SUITE_APPS <- c(wmed_ewebuilder = "WMed-EwEbuilder", dietminer = "DietMiner", ewerunner = "EwERunner", diagnosewe = "DiagnosEwE", msewe = "MSEwE")
 
 ## logos and icons served at suite-img/ (WMed-EwEbuilder/images of the repository)
 suite_resources <- function(repo) {

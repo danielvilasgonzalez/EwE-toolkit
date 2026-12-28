@@ -28,7 +28,9 @@ TOOLS <- list(
                 what = "Ecosim and Ecospace runs under different parameter configurations: single runs, batches, maps and comparisons; check a run in DiagnosEwE (needs Docker).",
                 first = ""),
   diag = list(name = "DiagnosEwE", logo = "diagnosewe_logo.png", col = "diagnosewe", dir = "DiagnosEwE", kind = "shiny",
-               what = "Diagnostics of EwE models: Ecopath before balancing (flags, PREBAL, EE), Ecosim fit to the time series (skill, hold-out years, AIC) and Ecospace fit to observed distributions.", first = ""))
+               what = "Diagnostics of EwE models: Ecopath before balancing (flags, PREBAL, EE), Ecosim fit to the time series (skill, hold-out years, AIC) and Ecospace fit to observed distributions.", first = ""),
+  mse = list(name = "MSEwE", logo = "msewe_logo.png", col = "msewe", dir = "MSEwE", kind = "shiny",
+             what = "Management strategy evaluation of EwE models in a closed loop: assessment error, harvest rules, and governance (compliance, inertia) over operating models and replicates (needs Rpath).", first = ""))
 
 ## the Quarto program: on the PATH, set in QUARTO_PATH, or the copy inside RStudio
 .quarto <- function() {
