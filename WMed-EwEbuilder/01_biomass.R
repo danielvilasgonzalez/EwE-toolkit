@@ -4010,7 +4010,32 @@ if (!exists("ECOPATH_B_EE_VALUE", envir = .GlobalEnv, inherits = FALSE)) ECOPATH
 ## also fixed EE). As top predators little eaten, EE is about F / Z;
 ## 0.5 = F about M (ASSUMPTION). Ecopath then estimates B from the catch
 ## (Sea Around Us top-up in 02) and the little predation on them.
-if (!exists("ECOPATH_B_EE_BY_FG", envir = .GlobalEnv, inherits = FALSE)) ECOPATH_B_EE_BY_FG <- c("Pelagic sharks" = 0.5)
+##
+## Rule for exploited FGs whose survey B cannot carry their catch (F > 1 in
+## F_above_1_REVIEW.csv): B is left to Ecopath (EE = ECOPATH_B_EE_VALUE)
+## when (a) their survey B is below 1/5 of the other Mediterranean EwE
+## models' B (F_above_1_diagnosis_REVIEW.csv, B_ratio_to_refs), or no other
+## model has them, AND (b) the bottom-trawl survey cannot sample them well:
+## rocky or very shallow habitat, lagoons, the water column, or most of the
+## catch from countries without MEDITS (biomass imputed there). Survey B
+## stays as the reference column and the survey index drives Ecosim.
+## Applied (run of 2026-12-29):
+##   Salema               B 233x below refs; rocky/seagrass coast; 88% of catch Tunisia (no MEDITS)
+##   Groupers             B 69x below refs; rocky bottoms (not trawlable)
+##   Round sardinella     B 11x below refs; pelagic; 58% of catch Algeria (no MEDITS)
+##   Mackerels            B 15x below refs; pelagic
+##   Coastal benthic cephalopods  B 12x below refs; rocky/coastal octopus and cuttlefish
+##   Caramote prawn       no reference model; F 7; sandy-muddy shallows and lagoons (< 10 m not surveyed)
+## Not applied: Deep-water rose shrimp (survey B close to the other models
+## and consistent with its assessments: its catch is the problem, see the
+## discard rule in 02) and Other commercial decapods (B 4.7x below refs,
+## F 1.3 = its assessed F threshold).
+## With B from EE, an overstated catch (unreported, lagoon, wrong FG) raises
+## B instead of breaking the balance: check those FGs' catch in 02.
+if (!exists("ECOPATH_B_EE_BY_FG", envir = .GlobalEnv, inherits = FALSE)) {
+  ECOPATH_B_EE_BY_FG <- c("Pelagic sharks" = 0.5)
+  ECOPATH_B_EE_BY_FG[c("Salema", "Groupers", "Round sardinella", "Mackerels", "Coastal benthic cephalopods", "Caramote prawn")] <- ECOPATH_B_EE_VALUE
+}
 ECOPATH_B_FROM_EE <- union(ECOPATH_B_FROM_EE, names(ECOPATH_B_EE_BY_FG))
 export_ecopath_ecosim_excel(
   no_zero_fill_fg = ecosim_no_zero_fill,

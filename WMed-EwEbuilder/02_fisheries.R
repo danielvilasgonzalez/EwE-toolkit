@@ -4512,6 +4512,42 @@ if (n_before_nearest > 0) {
           " remain NA - that Country x FG has no ratio in ANY year).")
 }
 
+## Rule for discards taken from FishMIP's reported-vs-total ratio: that
+## ratio is 1 - reported / total catch of the Sea Around Us reconstruction,
+## so it counts unreported landings as well as discards (for rose shrimp
+## and coastal cephalopods it added 45-62% to the 1994-1996 landings).
+## Where FishMIP is the source (no SAU or STECF FDI ratio for the cell, as
+## in every year before 2014), the ratio is capped at what was observed:
+## the largest STECF FDI ratio of the same Country x FG (2014+), else
+## DISCARD_RATIO_CAP (0.25 = bottom trawlers in GFCM SoMFi 2025, the
+## highest rate of any vessel group; validation/discard_rate_vs_somfi2025).
+## Capped cells and the tonnes taken off: discards_capped_REVIEW.csv.
+if (!exists("DISCARD_RATIO_CAP", envir = .GlobalEnv, inherits = FALSE)) DISCARD_RATIO_CAP <- 0.25
+.fdi_max <- if (exists("stecf_discard_ratio") && nrow(stecf_discard_ratio) > 0)
+  stecf_discard_ratio[is.finite(discard_ratio), .(cap_fdi = max(discard_ratio)), by = .(Country, FG_num)] else
+  data.table(Country = character(), FG_num = catch_with_discards$FG_num[0], cap_fdi = numeric())
+catch_with_discards <- merge(catch_with_discards, .fdi_max, by = c("Country", "FG_num"), all.x = TRUE)
+catch_with_discards[, cap_tmp := fcoalesce(cap_fdi, DISCARD_RATIO_CAP)]
+.cap_hit <- catch_with_discards[, grepl("^FishMIP", discard_source) & !is.na(discard_ratio) & discard_ratio > cap_tmp]
+discards_capped <- catch_with_discards[.cap_hit, .(Country, FG_num, FG_name = if ("FG_name" %in% names(catch_with_discards)) FG_name else NA_character_,
+  Year, Landings_t, discard_ratio_before = discard_ratio, cap = cap_tmp,
+  cap_source = fifelse(is.na(cap_fdi), "DISCARD_RATIO_CAP (SoMFi 2025 bottom trawlers)", "largest STECF FDI ratio, same Country x FG"),
+  Discard_t_before = Discard_t, Discard_t_after = Landings_t / (1 - cap_tmp) - Landings_t)]
+catch_with_discards[.cap_hit, `:=`(
+  discard_ratio = cap_tmp,
+  Catch_t = Landings_t / (1 - cap_tmp),
+  Discard_t = Landings_t / (1 - cap_tmp) - Landings_t,
+  discard_source = paste0(discard_source, " (capped at ", signif(cap_tmp, 2), ": FishMIP's ratio counts unreported landings)"))]
+catch_with_discards[, c("cap_fdi", "cap_tmp") := NULL]
+fwrite(discards_capped, file.path(csv_out_dir, "discards_capped_REVIEW.csv"))
+if (nrow(discards_capped)) {
+  .dc <- discards_capped[Year %in% YEAR_ECOPATH, .(removed = sum(Discard_t_before - Discard_t_after, na.rm = TRUE) / length(YEAR_ECOPATH)), by = .(FG_num, FG_name)][order(-removed)]
+  message("\n[Discards] FishMIP-based discards capped in ", nrow(discards_capped), " Country x FG x Year cell(s); ",
+          min(YEAR_ECOPATH), "-", max(YEAR_ECOPATH), " mean t/yr taken off: ",
+          paste0(head(fifelse(is.na(.dc$FG_name), as.character(.dc$FG_num), .dc$FG_name), 8), " ", round(head(.dc$removed, 8)), collapse = "; "),
+          ". See discards_capped_REVIEW.csv.")
+}
+
 ## =================================================================
 ## Morocco/Algeria real local catch data, per the uploaded
 ## workbook - see MOROCCO_ALGERIA_DIR comment near the top of this
